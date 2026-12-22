@@ -447,3 +447,29 @@
 .mode-keeper.has-keeper-background .keeper-mode{background:transparent}
 .mode-keeper.has-keeper-background .keeper-mode::before,
 .mode-keeper.has-keeper-background .keeper-mode::after{display:none}
+
+/* 2.13.3: custom game chrome only. Preserve the stock theme for older projects,
+   custom scene backgrounds, semantic progress colours, and independent task/final styles. */
+#game.custom-game-ui .game-top,
+#game.custom-game-ui .series-strip,
+#game.custom-game-ui .pass-hint,
+#game.custom-game-ui .keeper-hint,
+#game.custom-game-ui .field-shot-hint,
+#game.custom-game-ui .field-player .player-label{
+  background:var(--gameUi);
+  color:var(--gameUiInk);
+  border-color:color-mix(in srgb,var(--gameUiInk) 22%,transparent);
+}
+#game.custom-game-ui .game-logo{text-shadow:none}
+#game.custom-game-ui .hud-pill{
+  background:var(--gameUi);
+  background:color-mix(in srgb,var(--gameUi) 90%,var(--gameUiInk));
+  color:var(--gameUiInk);
+  border-color:color-mix(in srgb,var(--gameUiInk) 23%,transparent);
+}
+#game.custom-game-ui .penalty-dot:not(.goal):not(.saved):not(.wrong):not(.miss){
+  background:color-mix(in srgb,var(--gameUi) 90%,var(--gameUiInk));
+  color:var(--gameUiInk);
+  border-color:color-mix(in srgb,var(--gameUiInk) 35%,transparent);
+}
+#game.custom-game-ui .penalty-dot[aria-current]{outline-color:var(--gameUiInk)}

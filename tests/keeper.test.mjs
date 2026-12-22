@@ -281,3 +281,19 @@ test('Previous localStorage drafts migrate only after successful continue',async
   const indexedDB=indexedDraft();const text=harness().run("project.meta.title='Старый черновик';JSON.stringify(project)");const storage=draftStorage(text);
   const h=harness(sources,storage,{indexedDB});await idle();assert.equal(storage.value,text);h.run("$('#resumeProject').onclick()");await idle();assert.equal(storage.value,null);assert.equal(JSON.parse(indexedDB.value()).meta.title,'Старый черновик');
 });
+
+test('Game UI color control updates the chrome, persists, and travels in the exported player',()=>{
+  const storage=draftStorage();const h=harness(sources,storage);
+  assert.doesNotMatch(index.match(/<input id="gameUiColor"[^>]*>/)[0],/disabled/);
+  assert.equal(h.run("$('#gameUiColor').value"),'#071b15');
+  h.run(`const captures={};$('#game').style.setProperty=(k,v)=>captures[k]=v;$('#gameUiColor').value='#eecc77';$('#gameUiColor').listeners.input();`);
+  assert.equal(h.run('project.theme.uiColor'),'#eecc77');
+  assert.equal(h.run("captures['--gameUi']"),'#eecc77');
+  assert.equal(h.run("captures['--gameUiInk']"),'#000000');
+  h.flush();const resumed=reopen(storage);
+  assert.equal(resumed.run("$('#gameUiColor').value"),'#eecc77');
+  const html=resumed.run('exportHtml()');assert.match(html,/"uiColor":"#eecc77"/);assert.match(html,/custom-game-ui \.series-strip/);
+  const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);const exported=harness(scripts);exported.run("const captures={};$('#game').style.setProperty=(k,v)=>captures[k]=v;renderGame()");
+  assert.equal(exported.run("captures['--gameUi']"),'#eecc77');assert.equal(exported.run("captures['--gameUiInk']"),'#000000');
+  h.run("delete project.theme.uiColor;sync();renderGame()");assert.equal(h.run('project.theme.uiColor'),'#071b15');assert.equal(h.run("interfaceInk('#240b55')"),'#ffffff');assert.equal(h.run("normalizeUiColor('bad')"),'#071b15');
+});
