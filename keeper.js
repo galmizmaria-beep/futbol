@@ -29,7 +29,7 @@ function recordKeeperAnswer(q,ok){
   series.seen.add(q.id);
   G.completed=series.seen.size;
   if(ok&&!series.correct.has(q.id)){
-    G.points+=q.points||100;
+    G.points+=questionPoints(q);
     series.correct.add(q.id);
   }
   if(!ok){

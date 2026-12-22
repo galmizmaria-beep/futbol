@@ -149,7 +149,7 @@ test('All five task formats can be completed in the same series',()=>{
     h.run(`keeperQuestions()[G.series.index].type='${type}'`);
     h.aim();
     h.run(`G.selected.add(curQ().options[0].id);$('#runtimeTextAnswer').value='ответ';
-      G.order=curQ().options.map(o=>o.id);checkTask();`);
+      G.order=curQ().options.map(o=>o.id);checkTask();if(curQ().type==='oral')checkTask(true);`);
     h.flush();
   }
   assert.equal(h.run('[G.result,G.points,G.completed,G.lives].join()'),'win,500,5,3');
@@ -296,4 +296,58 @@ test('Game UI color control updates the chrome, persists, and travels in the exp
   const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);const exported=harness(scripts);exported.run("const captures={};$('#game').style.setProperty=(k,v)=>captures[k]=v;renderGame()");
   assert.equal(exported.run("captures['--gameUi']"),'#eecc77');assert.equal(exported.run("captures['--gameUiInk']"),'#000000');
   h.run("delete project.theme.uiColor;sync();renderGame()");assert.equal(h.run('project.theme.uiColor'),'#071b15');assert.equal(h.run("interfaceInk('#240b55')"),'#ffffff');assert.equal(h.run("normalizeUiColor('bad')"),'#071b15');
+});
+
+
+test('Field scoring is unique by default and optional per correct pass, never exceeding task total in unique mode',()=>{
+  const h=harness();h.run("project.mode='field';project.fieldPassMode='free';project.soundEnabled=false;project.players.push(player(1),player(2));ensure();G.editorTest=true;reset();start();");
+  for(let i=0;i<5;i++){h.run("openTask({type:'pass',to:project.players[1].id,questionId:project.players[1].questionId})");h.answer(true)}
+  assert.equal(h.run('G.points'),100);assert.equal(h.run('G.completed'),1);
+  h.run("project.fieldScoring='repeat';reset();start();");for(let i=0;i<5;i++){h.run("openTask({type:'pass',to:project.players[1].id,questionId:project.players[1].questionId})");h.answer(true)}
+  assert.equal(h.run('G.points'),500);assert.equal(h.run('G.completed'),1);
+});
+test('Oral questions reveal the model answer and require a verdict; review does not modify score or lives',()=>{
+  const h=game(1);h.run("keeperQuestions()[0].type='oral';keeperQuestions()[0].explanation='Образец ответа';");h.aim();h.run('checkTask()');assert.equal(h.run('G.locked'),false);assert.match(h.html(),/Образец ответа/);h.run('checkTask(false)');assert.equal(h.run('G.lives'),2);h.run('continueTask()');h.flush();assert.equal(h.run('G.ended'),true);assert.match(h.html(),/Повторить ошибки/);
+  const score=h.run('G.points');h.run('startLessonReview();checkTask();checkTask(true);continueTask()');assert.equal(h.run('G.points'),score);assert.equal(h.run('G.lives'),2);assert.equal(h.run('G.reviewDone.correct'),1);
+});
+test('Changing design settings during image processing does not discard the selected file',async()=>{
+  const h=harness();h.run("let done;FootballImages.optimize=()=>new Promise(r=>done=r);let testInput={files:[{name:'test.png'}],value:''};let pendingMedia=mediaInput(testInput,'keeperBackground');sync();done({data:'data:image/png;base64,fixture',originalBytes:7,bytes:7});");assert.equal(await h.run('pendingMedia'),true);assert.equal(h.run('project.media.keeperBackground'),'data:image/png;base64,fixture');
+});
+
+test('Catch mode is an independent bank; successful shots and wrong answers finish and restart',()=>{
+  const h=harness();const before=h.run('JSON.stringify({field:fieldQuestions().map(q=>q.id),keeper:keeperQuestions().map(q=>q.id)})');
+  h.run("project.mode='catch';ensure();project.soundEnabled=false;project.catchQuestionIds.push(question().id);project.questions.push({...question(),id:project.catchQuestionIds[1]});G.editorTest=true;reset()");
+  assert.equal(h.run('JSON.stringify({field:fieldQuestions().map(q=>q.id),keeper:keeperQuestions().map(q=>q.id)})'),before);
+  h.run('launchCatch()');h.flush();assert.equal(h.run('G.task'),true);h.answer(true);
+  assert.equal(h.run('G.catchSeries.saves'),1);assert.equal(h.run('G.points'),100);
+  h.run('launchCatch()');h.flush();h.answer(false);
+  assert.equal(h.run('G.catchSeries.conceded'),1);assert.equal(h.run('G.result'),'win');assert.equal(h.run('G.lives'),2);
+  h.run('reset();project.lives=1;reset();launchCatch()');h.flush();h.answer(false);assert.equal(h.run('G.result'),'lose');assert.equal(h.run('G.catchSeries.conceded'),1);
+  h.run('reset()');assert.equal(h.run('G.catchSeries.saves'),0);assert.equal(h.run('G.ended'),false);
+});
+test('Catch direction selection is optional, mistakes do not cost a life, and all-correct catches win',()=>{
+  const h=harness();h.run("project.mode='catch';ensure();project.soundEnabled=false;project.catchManual=true;G.editorTest=true;reset();launchCatch()");h.flush();
+  assert.equal(h.run("G.catchSeries.phase"),'choose');h.run('chooseCatchLane((G.catchSeries.lane+1)%3)');assert.equal(h.run('G.lives'),3);assert.equal(h.run('G.task'),false);h.run('chooseCatchLane(G.catchSeries.lane)');h.answer(true);assert.equal(h.run('G.result'),'win');assert.equal(h.run('G.catchSeries.saves'),1);
+  const html=h.run('exportHtml()');assert.match(html,/"mode":"catch"/);assert.match(html,/catch-surface/);
+});
+
+
+test('Optional title screen, return, distinct result visual settings and export',()=>{
+  const h=harness();
+  assert.equal(h.run('project.titleScreen.enabled'),false);
+  assert.doesNotMatch(h.html(),/visual-title-card/);
+  h.run("project.titleScreen={...project.titleScreen,enabled:true,title:'Финал чемпионата',rules:'Ответь правильно',story:'Путь к кубку',home:true};G.editorTest=true;reset()");
+  assert.match(h.html(),/Финал чемпионата/);
+  assert.match(h.html(),/Ответь правильно/);
+  h.run("visualAction({target:{closest(){return {dataset:{act:'visual-play'}}}}})");
+  assert.doesNotMatch(h.html(),/visual-title-card/);
+  h.run("project.resultScreens.win={...project.resultScreens.win,asset:'data:image/png;base64,abc',scene:'data:image/png;base64,def',assetSize:450,assetHeight:330,assetPosition:'left',replayText:'Ещё матч'};finish('win')");
+  assert.match(h.html(),/--resultAssetSize:450px/);
+  assert.match(h.html(),/--resultAssetML:0/);
+  assert.match(h.html(),/result-scene/);
+  assert.match(h.html(),/Ещё матч/);
+  h.run("visualAction({target:{closest(){return {dataset:{act:'visual-home'}}}}})");
+  assert.match(h.html(),/Финал чемпионата/);
+  const html=h.run('exportHtml()'),scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);const exported=harness(scripts);
+  assert.match(exported.html(),/Финал чемпионата/);
 });

@@ -109,3 +109,20 @@
 #resumeError:empty{display:none}
 .resume-dialog #chooseProject,.resume-dialog #downloadDraft{color:#105f43;background:#edf8f2;border-color:#cfe3d8}
 @media(max-width:480px){.resume-dialog .dialog-actions{grid-template-columns:1fr}}
+
+#mediaUploadState{font-size:12px;font-weight:800;color:#ffd88e}#mediaUploadState[hidden]{display:none}
+
+
+.teacher-dialog{width:min(720px,94vw);max-height:88vh;overflow:auto;color:#182b21;background:#fff;border:1px solid #dfe8e3;border-radius:16px;padding:24px}
+.teacher-dialog h2{margin-top:0}.teacher-dialog textarea,.teacher-dialog input{box-sizing:border-box;width:100%;margin:8px 0;padding:10px;border:1px solid #cad9d0;border-radius:8px;background:#fff;color:#15251c;font:inherit}
+.teacher-dialog button,.teacher-action{border:1px solid #ccdcd3;background:#eaf5ef;color:#186444;border-radius:8px;padding:9px 13px;font-weight:700;cursor:pointer}
+.teacher-dialog button:disabled{opacity:.5;cursor:default}.teacher-actions{display:flex;flex-wrap:wrap;gap:8px}
+.teacher-list{max-height:42vh;overflow:auto;margin-top:12px}.teacher-errors{color:#8a303b}.teacher-library-row{padding:10px;border:1px solid #dfe8e3;border-radius:8px;margin:6px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.teacher-library-row small{display:block;color:#54685c}.teacher-library-row button{margin:2px}
+.teacher-action{width:100%;margin:8px 0}
+
+/* Keep the expanded toolbar discoverable on laptops instead of clipping actions. */
+.preview-actions{flex-wrap:wrap;justify-content:flex-start;align-items:center;overflow:visible;flex-shrink:0;gap:4px;padding:7px 10px}
+.preview-actions .action-group{flex-wrap:wrap;max-width:100%;padding:3px;gap:4px}
+.preview-actions button{white-space:nowrap}
+.result-editor button{background:#edf5f0;color:#155d40;border:1px solid #d5e5db;font-weight:700}
+.result-editor button:hover{background:#dcefe4}

@@ -6,15 +6,17 @@
   <meta name="theme-color" content="#071b14">
   <title>Футбол — редактор учебной игры</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="base.css?v=2.13.3">
-  <link rel="stylesheet" href="styles.css?v=2.13.3">
-  <link rel="stylesheet" href="gameplay.css?v=2.13.3">
+  <link rel="stylesheet" href="base.css?v=2.14.0">
+  <link rel="stylesheet" href="styles.css?v=2.14.0">
+  <link rel="stylesheet" href="gameplay.css?v=2.14.0">
+  <link rel="stylesheet" href="visual.css?v=2.14.0">
 </head>
 <body>
   <div id="app">
     <header class="topbar">
       <div class="brand"><span class="brand-ball">⚽</span><span><b>Футбол</b><small>редактор учебной игры</small></span></div>
       <label class="project-title"><span class="sr-only">Название проекта</span><input id="projectTitle" value="Мой футбольный урок" maxlength="80"></label>
+      <span id="mediaUploadState" role="status" aria-live="polite" hidden></span>
       <span id="saveState" class="save-state" role="status">Новый проект</span>
       <input id="projectFile" type="file" accept="application/json,.json,.football-project.json" hidden>
     </header>
@@ -62,6 +64,7 @@
           <div class="mode-cards">
             <button class="mode-card active" data-mode-choice="field"><b>⚽ Поле</b><span>Любое количество игроков, свободные или последовательные пасы</span></button>
             <button class="mode-card" data-mode-choice="keeper"><b>🥅 Вратарь</b><span>Серия пенальти с заданиями перед ударами</span></button>
+            <button class="mode-card" data-mode-choice="catch"><b>🧤 Поймай мяч!</b><span>Вратарь от первого лица ловит удары соперника</span></button>
           </div>
           <div id="fieldMediaSettings">
             <h3>Поле</h3>
@@ -94,6 +97,7 @@
                   <option value="ordered">Строго по порядку</option>
                 </select>
               </label>
+              <label>Начисление баллов<select id="fieldScoring"><option value="once">Один раз за каждое задание</option><option value="repeat">За каждый правильный пас</option></select></label>
               <label>Анимация игроков по умолчанию
                 <select id="fieldAnimation">
                   <option value="none">Без анимации</option>
@@ -165,9 +169,22 @@
               <label>Размер<input id="keeperSize" type="range" min="40" max="260"></label>
               <h4>Мяч</h4>
               <div class="field-row"><label>X<input id="ballX" type="range" min="5" max="95"></label><label>Y<input id="ballY" type="range" min="5" max="95"></label></div>
-              <label>Размер<input id="ballSize" type="range" min="18" max="100"></label>
+              <label>Размер<input id="ballSize" type="range" min="18" max="180"></label>
+              <label class="toggle-line"><input id="geometryResponsive" type="checkbox"> Масштабировать вратаря и мяч вместе с экраном</label><p class="panel-note">На сцене ↔ перемещает объект, ↘ изменяет размер. Зона гола настраивается отдельно.</p>
             </details>
           </div>
+        <div id="catchMediaSettings" hidden>
+          <h3>Поймай мяч!</h3><p class="panel-note">Вратарь от первого лица: после удара соперника ответьте на задание, чтобы поймать мяч. Ошибка — пропущенный гол и потеря жизни. Пройдите все задания, сохраняя жизни.</p>
+          <label class="toggle-line"><input id="catchShuffle" type="checkbox">Перемешать задания</label>
+          <label class="toggle-line"><input id="catchReview" type="checkbox">Повторить ошибки в конце</label>
+          <label class="toggle-line"><input id="catchManual" type="checkbox">Сначала самостоятельно выбрать направление мяча (без штрафа за ошибку направления)</label>
+          <label>Скорость удара, мс<input id="catchSpeed" type="range" min="300" max="1800" step="50"></label>
+          <h3>Оформление</h3>
+<label>Фон поля<input id="catchBackgroundFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><div id="catchBackgroundPreview" class="asset-preview">По умолчанию</div>
+<label>Футболист-соперник<input id="catchOpponentFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><div id="catchOpponentPreview" class="asset-preview">По умолчанию</div>
+<label>Мяч<input id="catchBallFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><div id="catchBallPreview" class="asset-preview">По умолчанию</div>
+<label>Перчатки (вид от первого лица)<input id="catchGlovesFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><div id="catchGlovesPreview" class="asset-preview">По умолчанию</div>
+</div>
         </section>
 
         <section class="tab-panel" data-panel="players">
@@ -183,6 +200,7 @@
         </section>
 
         <section class="tab-panel" data-panel="tasks">
+          <button id="teacherBatchBtn" class="teacher-action" type="button">＋ Импорт заданий из таблицы</button>
           <div id="fieldTasksWrap">
             <div class="section-heading"><div><div class="panel-kicker">УЧЕБНЫЕ ЗАДАНИЯ</div><h2>Задания режима «Поле»</h2></div><button id="addQuestion" class="round-add">＋</button></div>
             <p class="panel-note">Задания редактируются отдельно от игроков. При передаче мяча используется задание, закреплённое за соответствующим игроком.</p>
@@ -195,6 +213,7 @@
             <p class="panel-note">Перед каждым ударом появляется задание. Условие победы и повторы настраиваются во вкладке «Режим».</p>
             <div id="keeperTaskEditor"></div>
           </div>
+          <div id="catchTasksWrap" hidden><div class="panel-kicker">УЧЕБНЫЕ ЗАДАНИЯ</div><h2>Задания режима «Поймай мяч!»</h2><p class="panel-note">Отдельный набор вопросов, один вопрос на удар.</p><div id="catchTaskEditor"></div></div>
           <div class="global-task-style">
             <div class="panel-kicker">ОФОРМЛЕНИЕ ЗАДАНИЙ</div>
             <h3>Единый стиль всех окон заданий</h3>
@@ -232,7 +251,18 @@
           <label class="toggle-line"><input id="mathPreviewEnabled" type="checkbox" checked><span>Предпросмотр математических формул</span></label>
           <div class="math-help"><b>Математический язык:</b> используйте <code>$x^2$</code>, <code>$\frac{a}{b}$</code>, <code>\(x+1\)</code> или <code>\[\sqrt{x}\]</code>.</div>
 
-          <div class="result-editor">
+          <div class="result-editor visual-options">
+<h3>Титульный экран</h3><label class="toggle-line"><input type="checkbox" id="titleEnabled"> Включить титульный экран</label>
+<label>Название (если пусто — название проекта)<input type="text" id="titleText"></label>
+<label>Обложка / GIF<input id="titleCoverFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="titleCoverClear" type="button">Убрать обложку</button>
+<label>Надпись кнопки «Играть»<input id="titlePlayText" type="text"></label>
+<label>Своя кнопка (картинка / GIF)<input id="titlePlayFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="titlePlayClear" type="button">Убрать картинку кнопки</button>
+<label>Предыстория<textarea id="titleStory" rows="3"></textarea></label><label>Правила игры<textarea id="titleRules" rows="3"></textarea></label>
+<label class="toggle-line"><input id="titleHome" type="checkbox"> Домик (возврат на титульный экран)</label>
+<div class="field-row"><button id="previewTitleScreen" type="button">Предпросмотр титула</button><button id="visualBackToScene" type="button">Вернуться к сцене</button></div>
+<h3>Размеры элементов игры</h3><label>Текст кнопки «Проверить», px<input id="visualSubmitSize" type="range" min="10" max="60"></label><label>Текст счётчиков, px<input id="visualHudSize" type="range" min="8" max="36"></label>
+</div>
+<div class="result-editor">
             <div class="panel-kicker">ФИНАЛ ИГРЫ</div>
             <h3>Окно победы</h3>
             <label>Название<input id="winTitle" type="text" maxlength="80"></label>
@@ -246,7 +276,11 @@
               <label>Цвет текста<input id="winTextColor" type="color"></label>
               <label>Свечение<select id="winGlow"><option value="none">Без свечения</option><option value="soft">Мягкое</option><option value="strong">Яркое</option></select></label>
             </div>
-            <button id="previewWinScreen" type="button">Предпросмотр победы</button>
+            <label>Размер персонажа, px<input id="winVisualSize" type="range" min="90" max="760"></label><label>Максимальная высота персонажа, px<input id="winVisualHeight" type="range" min="80" max="600"></label>
+<label>Положение персонажа<select id="winVisualPosition"><option value="left">Слева</option><option value="center">По центру</option><option value="right">Справа</option></select></label>
+<label>Полноэкранный фон-картинка / GIF<input id="winSceneFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="winSceneClear" type="button">Убрать картинку фона</button>
+<label>Надпись кнопки «Играть снова»<input id="winVisualReplay" type="text"></label><label class="toggle-line"><input id="winVisualHome" type="checkbox"> Кнопка «На главную» (если титул включён)</label>
+<button id="previewWinScreen" type="button">Предпросмотр победы</button>
 
             <h3>Окно поражения</h3>
             <label>Название<input id="loseTitle" type="text" maxlength="80"></label>
@@ -260,7 +294,11 @@
               <label>Цвет текста<input id="loseTextColor" type="color"></label>
               <label>Свечение<select id="loseGlow"><option value="none">Без свечения</option><option value="soft">Мягкое</option><option value="strong">Яркое</option></select></label>
             </div>
-            <button id="previewLoseScreen" type="button">Предпросмотр поражения</button>
+            <label>Размер персонажа, px<input id="loseVisualSize" type="range" min="90" max="760"></label><label>Максимальная высота персонажа, px<input id="loseVisualHeight" type="range" min="80" max="600"></label>
+<label>Положение персонажа<select id="loseVisualPosition"><option value="left">Слева</option><option value="center">По центру</option><option value="right">Справа</option></select></label>
+<label>Полноэкранный фон-картинка / GIF<input id="loseSceneFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><button id="loseSceneClear" type="button">Убрать картинку фона</button>
+<label>Надпись кнопки «Играть снова»<input id="loseVisualReplay" type="text"></label><label class="toggle-line"><input id="loseVisualHome" type="checkbox"> Кнопка «На главную» (если титул включён)</label>
+<button id="previewLoseScreen" type="button">Предпросмотр поражения</button>
             <p class="panel-note">В режиме «Вратарь» победа зависит от условия во вкладке «Режим». В режиме «Поле» для победы нужно забить гол. Если закончатся жизни или время, игра завершится поражением.</p>
           </div>
         </section>
@@ -269,8 +307,8 @@
       <section class="preview-pane" aria-label="Предпросмотр игры">
         <div class="preview-actions" aria-label="Действия с проектом">
           <div class="action-group history-actions"><button id="undoBtn" class="icon-btn" title="Отменить (Ctrl+Z)" aria-label="Отменить">↶</button><button id="redoBtn" class="icon-btn" title="Повторить (Ctrl+Shift+Z)" aria-label="Повторить">↷</button></div>
-          <div class="action-group"><button id="newBtn">＋ Новый</button><button id="loadBtn">⇧ Загрузить</button><button id="saveBtn">⇩ Сохранить</button></div>
-          <div class="action-group export-actions"><button id="htmlBtn" class="accent">Скачать HTML</button><button id="minifyBtn">Облегчить код</button><button id="embedBtn">Код для Genially</button></div>
+          <div class="action-group"><button id="newBtn">＋ Новый</button><button id="loadBtn">⇧ Загрузить</button><button id="saveBtn">⇩ Сохранить</button><button id="teacherLibraryBtn" type="button">▣ Библиотека</button></div>
+          <div class="action-group export-actions"><button id="teacherCheckBtn" type="button">✓ Проверить проект</button><button id="htmlBtn" class="accent">Скачать HTML</button><button id="minifyBtn">Облегчить код</button><button id="embedBtn">Код для Genially</button></div>
         </div>
         <div class="preview-toolbar"><span><i class="live-dot"></i> Интерактивный предпросмотр</span><div><button id="testGame" class="test-game-btn">▶ Тест игры</button><button id="restartPreview">↻</button><button data-scale=".75">75%</button><button class="active" data-scale="1">100%</button><button id="fullscreenBtn" aria-label="Во весь экран">⛶</button></div></div>
         <div class="preview-stage"><div id="game" class="game-shell" tabindex="-1"></div></div>
@@ -292,18 +330,40 @@
     </div>
     <input id="resumeFile" type="file" accept="application/json,.json,.football-project.json" hidden>
   </dialog>
-  <dialog id="exportDialog"><button class="dialog-close" aria-label="Закрыть">×</button><h2 id="dialogTitle">Код для Genially</h2><p id="dialogText"></p><textarea id="exportCode" rows="10" readonly></textarea><div class="dialog-actions"><button id="copyCode" class="accent">Скопировать код</button><button id="downloadLight">Скачать облегчённый HTML</button></div><p id="copyStatus" class="success-message" aria-live="polite"></p></dialog>
+  <dialog id="exportDialog"><button class="dialog-close" aria-label="Закрыть">×</button><h2 id="dialogTitle">Код для Genially</h2><p id="dialogText"></p><textarea id="exportCode" rows="10" readonly></textarea><div class="dialog-actions"><button id="copyCode" class="accent">Скопировать код</button><button id="downloadLight">Скачать облегчённый HTML</button><button id="publicIframeBtn" type="button" hidden>Короткий iframe по адресу игры</button></div><p id="copyStatus" class="success-message" aria-live="polite"></p></dialog>
+  <dialog id="teacherBatch" class="teacher-dialog">
+    <form method="dialog"><button class="dialog-close" aria-label="Закрыть">×</button></form>
+    <h2>Импорт заданий</h2><p>Задания будут добавлены в режим <strong id="teacherBatchMode"></strong>. В режиме «Поле» каждому новому заданию соответствует новый игрок.</p>
+    <p>Вставьте таблицу из Excel/Google Sheets или CSV. Колонки: <b>тип; вопрос; варианты; ключ; пояснение; баллы; подсказка</b>. Варианты разделяются вертикальной чертой |, ключи — номера вариантов (1, 2). Типы: один, несколько, ввод, устный, порядок. Для ввода ключ — ответы через |. Для порядка варианты перечисляются в правильном порядке. Для устного ответа заполните пояснение (образец).</p>
+    <textarea id="teacherBatchInput" rows="8" aria-label="Таблица заданий" placeholder="один;2+2=?;3|4|5;2;2+2=4;100;"></textarea>
+    <div class="teacher-actions"><button id="teacherBatchCheck" type="button">Проверить строки</button><button id="teacherBatchApply" type="button" disabled>Добавить задания</button></div><div id="teacherBatchPreview" role="status" class="teacher-list"></div>
+  </dialog>
+  <dialog id="teacherLibrary" class="teacher-dialog">
+    <form method="dialog"><button class="dialog-close" aria-label="Закрыть">×</button></form>
+    <h2>Моя библиотека проектов</h2><p>Копии хранятся только в этом браузере, отдельно от текущего черновика. Для переноса на другое устройство скачайте файл.</p>
+    <label>Имя копии<input id="teacherLibraryName" maxlength="160"></label><button id="teacherLibrarySave" type="button">Сохранить отдельную копию</button>
+    <p id="teacherLibraryStatus" role="status"></p><div id="teacherLibraryRows" class="teacher-list"></div>
+  </dialog>
+  <dialog id="teacherPreflight" class="teacher-dialog">
+    <form method="dialog"><button class="dialog-close" aria-label="Закрыть">×</button></form>
+    <h2>Проверка проекта</h2><p id="preflightSize"></p><div id="preflightWarnings" class="teacher-list"></div><button id="preflightContinue" type="button">Продолжить</button>
+  </dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-  <script src="assets/fonts.js?v=2.13.3"></script>
-  <script src="assets/export-runtime.js?v=2.13.3"></script>
-  <script src="i18n.js?v=2.13.3"></script>
-  <script src="core.js?v=2.13.3"></script>
-  <script src="keeper.js?v=2.13.3"></script>
-  <script src="game.js?v=2.13.3"></script>
-  <script src="assets/gif-lzw.js?v=2.13.3"></script>
-  <script src="assets/image-optimizer.js?v=2.13.3"></script>
-  <script src="editor.js?v=2.13.3"></script>
+  <script src="assets/fonts.js?v=2.14.0"></script>
+  <script src="assets/export-runtime.js?v=2.14.0"></script>
+  <script src="i18n.js?v=2.14.0"></script>
+  <script src="core.js?v=2.14.0"></script>
+  <script src="keeper.js?v=2.14.0"></script>
+  <script src="lesson.js?v=2.14.0"></script>
+  <script src="catch.js?v=2.14.0"></script>
+  <script src="game.js?v=2.14.0"></script>
+  <script src="visual.js?v=2.14.0"></script>
+  <script src="assets/gif-lzw.js?v=2.14.0"></script>
+  <script src="assets/image-optimizer.js?v=2.14.0"></script>
+  <script src="teacher.js?v=2.14.0"></script>
+  <script src="export-tools.js?v=2.14.0"></script>
+  <script src="editor.js?v=2.14.0"></script>
 </body>
 </html>

@@ -4,16 +4,16 @@ function qClick(e){const q=qActive();if(!q)return;const m=e.target.closest('[dat
 function selectPlayerForEdit(id){const p=project.players.find(x=>x.id===id);if(!p)return;G.editPlayer=id;G.editFieldKeeper=false;G.task=false;G.previewQuestionId=null;$$('.editor-tabs button').forEach(x=>x.classList.toggle('active',x.dataset.tab==='players'));$$('.tab-panel').forEach(x=>x.classList.toggle('active',x.dataset.panel==='players'));renderPlayers();renderGame();requestAnimationFrame(()=>document.querySelector('[data-player-card="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'nearest'}))}
 function safeName(){return(project.meta.title||'football-game').trim().replace(/[^a-zа-яё0-9_-]+/gi,'-').replace(/^-|-$/g,'')||'football-game'}
 function dl(content,name,type){const b=new Blob([content],{type}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
-function exportHtml(){
+function exportHtml(snapshot=project){
   const {css,js}=window.FOOTBALL_RUNTIME;
   const fonts=Object.entries(window.FOOTBALL_FONTS)
-    .filter(([name])=>[project.theme.questionFont,project.theme.answerFont].some(font=>font.includes(name)))
+    .filter(([name])=>[snapshot.theme.questionFont,snapshot.theme.answerFont].some(font=>font.includes(name)))
     .map(([,rules])=>rules).join('\n');
-  const p=JSON.stringify(project).replace(/</g,'\\u003c');
-  const locale=esc(project.locale);
-  const translations=JSON.stringify({[project.locale]:I18N[project.locale]||I18N.en}).replace(/</g,'\\u003c');
+  const p=JSON.stringify(snapshot).replace(/</g,'\\u003c');
+  const locale=esc(snapshot.locale);
+  const translations=JSON.stringify({[snapshot.locale]:I18N[snapshot.locale]||I18N.en}).replace(/</g,'\\u003c');
   return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(project.meta.title)}</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(snapshot.meta.title)}</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <style>${css}
 ${fonts}
@@ -79,7 +79,7 @@ function refreshProject(){
   sync();
   renderPlayers();
   renderQuestions();
-  renderKeeperTaskEditor();
+  renderKeeperTaskEditor();renderCatchTaskEditor();
   reset();
 }
 
@@ -96,6 +96,7 @@ function openProject(data){
     throw error;
   }
   cancelDraftSave();
+  cancelMediaRequests();
   history=[JSON.stringify(project)];
   hi=0;
   histBtns();
@@ -126,7 +127,7 @@ async function loadProject(e){
 
 function newProject(){
   if(!confirm('Начать заново? Текущий черновик в браузере будет удалён.'))return;
-  ++loadSequence;cancelDraftSave();mediaRequests.clear();
+  ++loadSequence;cancelDraftSave();cancelMediaRequests();
   const finish=()=>{openProject(defaults());saveStatus('Новый проект');if($('#resumeDialog').open)$('#resumeDialog').close()};
   const error=()=>{const message='Браузер не разрешил удалить черновик.';if($('#resumeDialog').open)$('#resumeError').textContent=message;else toast(message)};
   if(!draftDB){try{localStorage.removeItem(DRAFT_KEY);finish()}catch{error()}return}
@@ -203,7 +204,7 @@ function inlineTaskInput(e){
   else if(x.classList.contains('inline-correct')){if(q.type==='single')q.options.forEach((o,i)=>o.correct=i===+x.dataset.i);else q.options[+x.dataset.i].correct=x.checked}
   changed(false);renderGame()
 }
-function bindEditor(){if(PLAY_ONLY)return;
+function bindEditor(){if(PLAY_ONLY)return;bindVisualControls();bindCatchEditor();
   $('#penaltySettings').addEventListener('change',e=>{
     const control=e.target;
     project[control.id]=control.type==='checkbox'?control.checked:control.value;
@@ -213,13 +214,13 @@ function bindEditor(){if(PLAY_ONLY)return;
     changed(false);
   });
   $$('.editor-tabs button').forEach(b=>b.onclick=()=>{$$('.editor-tabs button').forEach(x=>x.classList.toggle('active',x===b));$$('.tab-panel').forEach(p=>p.classList.toggle('active',p.dataset.panel===b.dataset.tab))});
-  $$('[data-mode-choice]').forEach(b=>b.onclick=()=>{project.mode=b.dataset.modeChoice;G.task=false;G.previewQuestionId=null;sync();if(project.mode==='keeper')renderKeeperTaskEditor();reset();changed()});
-  const controlIds=['projectTitle','localeSelect','livesInput','timerInput','timerEnabled','soundEnabled','reducedMotion','publicUrl','fieldPassMode','fieldAnimation','fieldKeeperAnimation','fieldKeeperSide','keeperDifficulty','accentColor','gameUiColor','cardColor','textColor','buttonColor','questionSize','answerSize','cardOpacity','mathPreviewEnabled','questionFont','answerFont','inputBg','glowSelect','winTitle','winCardColor','winBgColor','winTextColor','winGlow','loseTitle','loseCardColor','loseBgColor','loseTextColor','loseGlow','fieldMarkX','fieldMarkY','fieldMarkW','fieldMarkH','goalX','goalY','goalW','goalH','goalHitX','goalHitY','goalHitW','goalHitH','keeperX','keeperY','keeperSize','ballX','ballY','ballSize'];
-  controlIds.forEach(id=>{const el=$('#'+id);if(el)el.addEventListener(['localeSelect','timerEnabled','soundEnabled','reducedMotion','fieldPassMode','fieldAnimation','fieldKeeperAnimation','fieldKeeperSide','keeperDifficulty','mathPreviewEnabled','winGlow','loseGlow'].includes(id)?'change':'input',readControls)});
+  $$('[data-mode-choice]').forEach(b=>b.onclick=()=>{project.mode=b.dataset.modeChoice;G.task=false;G.previewQuestionId=null;sync();if(project.mode==='keeper')renderKeeperTaskEditor();if(project.mode==='catch')renderCatchTaskEditor();reset();changed()});
+  const controlIds=['projectTitle','localeSelect','livesInput','timerInput','timerEnabled','soundEnabled','reducedMotion','publicUrl','fieldPassMode','fieldScoring','fieldAnimation','fieldKeeperAnimation','fieldKeeperSide','keeperDifficulty','accentColor','gameUiColor','cardColor','textColor','buttonColor','questionSize','answerSize','cardOpacity','mathPreviewEnabled','questionFont','answerFont','inputBg','glowSelect','winTitle','winCardColor','winBgColor','winTextColor','winGlow','loseTitle','loseCardColor','loseBgColor','loseTextColor','loseGlow','fieldMarkX','fieldMarkY','fieldMarkW','fieldMarkH','goalX','goalY','goalW','goalH','goalHitX','goalHitY','goalHitW','goalHitH','keeperX','keeperY','keeperSize','ballX','ballY','ballSize'];
+  controlIds.forEach(id=>{const el=$('#'+id);if(el)el.addEventListener(['localeSelect','timerEnabled','soundEnabled','reducedMotion','fieldPassMode','fieldScoring','fieldAnimation','fieldKeeperAnimation','fieldKeeperSide','keeperDifficulty','mathPreviewEnabled','winGlow','loseGlow'].includes(id)?'change':'input',readControls)});
   const resetFieldSequence=()=>{const list=typeof orderedPlayers==='function'?orderedPlayers():project.players;G.active=project.fieldPassMode==='ordered'?(project.media.teamKeeper?'__teamKeeper__':list[0]?.id||null):project.players[0]?.id||null;G.task=false;G.pending=null;G.previewQuestionId=null;renderGame();changed(false)};const passMode=$('#fieldPassMode');if(passMode)passMode.onchange=()=>{project.fieldPassMode=passMode.value;resetFieldSequence()};const keeperSide=$('#fieldKeeperSide');if(keeperSide)keeperSide.onchange=()=>{project.fieldKeeperSide=keeperSide.value;project.media.teamKeeperX=keeperSide.value==='right'?94:6;resetFieldSequence()};
   [['fieldBackgroundFile','fieldBackground'],['teamKeeperFile','teamKeeper'],['fieldKeeperFile','fieldKeeper'],['keeperBackgroundFile','keeperBackground'],['keeperFile','keeper'],['goalFile','goal']].forEach(([id,k])=>$('#'+id).onchange=async e=>{const loaded=await mediaInput(e.target,k);if(loaded&&k==='teamKeeper'&&project.mode==='field'&&project.fieldPassMode==='ordered')resetFieldSequence()});
   $('#goalBackdrop').onchange=e=>{project.media.goalBackdrop=e.target.checked;changed()};
-  const resultAssetInput=async(inp,kind)=>{const req=beginMedia(inp,'result:'+kind);if(!req)return;try{const data=await toData(req.file);if(!mediaCurrent(req))return;project.resultScreens[kind].asset=data;mediaPreviews();changed(false);renderGame();await flushDraft()}catch(e){if(mediaCurrent(req))toast(e.message||'Не удалось загрузить изображение')}finally{if(mediaRequests.get(req.key)===req)mediaRequests.delete(req.key)}};
+  const resultAssetInput=async(inp,kind)=>{const req=beginMedia(inp,'result:'+kind);if(!req)return;try{const data=await toData(req.file);if(!mediaCurrent(req))return;project.resultScreens[kind].asset=data;mediaPreviews();changed(false);renderGame();await flushDraft()}catch(e){if(mediaCurrent(req))toast(e.message||'Не удалось загрузить изображение')}finally{finishMedia(req)}};
   $('#winAssetFile').onchange=e=>resultAssetInput(e.target,'win');
   $('#loseAssetFile').onchange=e=>resultAssetInput(e.target,'lose');
   const previewResult=kind=>{reset(false);G.running=false;G.ended=true;G.result=kind;G.task=false;stopTimer();renderGame()};
@@ -233,7 +234,7 @@ function bindEditor(){if(PLAY_ONLY)return;
   $('#playerList').onchange=e=>{if(e.target.classList.contains('player-file')){playerInput(e.target,e.target.dataset.id);return}if(e.target.classList.contains('player-animation')){const p=project.players.find(p=>p.id===e.target.dataset.id);if(p){p.animation=e.target.value;changed(false);renderGame()}}};
   $('#playerList').onclick=e=>{
     const edit=e.target.closest('[data-edit-player]');if(edit){selectPlayerForEdit(edit.dataset.editPlayer);return}
-    const clear=e.target.closest('[data-clear]');if(clear){mediaRequests.delete('player:'+clear.dataset.clear);const p=project.players.find(p=>p.id===clear.dataset.clear);if(p){p.asset='';G.editPlayer=clear.dataset.clear;renderPlayers();renderGame();changed(false)}return}
+    const clear=e.target.closest('[data-clear]');if(clear){mediaRequests.delete('player:'+clear.dataset.clear);updateMediaProgress();const p=project.players.find(p=>p.id===clear.dataset.clear);if(p){p.asset='';G.editPlayer=clear.dataset.clear;renderPlayers();renderGame();changed(false)}return}
     const remove=e.target.closest('[data-remove-player]');if(remove){if(project.players.length<=1){toast('Оставьте хотя бы одного игрока.');return}const id=remove.dataset.removePlayer,p=project.players.find(x=>x.id===id);project.players=project.players.filter(x=>x.id!==id);if(p?.questionId&&!project.keeperQuestionIds.includes(p.questionId))project.questions=project.questions.filter(q=>q.id!==p.questionId);if(G.editPlayer===id)G.editPlayer=project.players[0]?.id||null;ensure();renderPlayers();renderQuestions();reset();changed(false);return}
   };
   $('#questionList').onclick=e=>{const b=e.target.closest('[data-q]');if(b){activeQ=b.dataset.q;G.previewQuestionId=activeQ;G.task=true;renderQuestions();renderGame()}};
@@ -243,9 +244,8 @@ function bindEditor(){if(PLAY_ONLY)return;
   $('#testGame').onclick=()=>{G.editorTest=!G.editorTest;G.editPlayer=null;G.editFieldKeeper=false;G.previewQuestionId=null;G.task=false;$('#testGame').textContent=G.editorTest?'✎ Вернуться к редактированию':'▶ Тест игры';$('#testGame').classList.toggle('active',G.editorTest);reset()};
   $('#restartPreview').onclick=()=>reset();$('#undoBtn').onclick=()=>restore(hi-1);$('#redoBtn').onclick=()=>restore(hi+1);
   $('#newBtn').onclick=newProject;
-  $('#saveBtn').onclick=()=>dl(JSON.stringify(project,null,2),safeName()+'.football-project.json','application/json');$('#loadBtn').onclick=()=>$('#projectFile').click();$('#projectFile').onchange=loadProject;$('#htmlBtn').onclick=()=>dl(exportHtml(),safeName()+'.html','text/html');
-  const show=()=>{$('#dialogTitle').textContent='Код для Genially';$('#dialogText').textContent='Вставьте этот iframe в Genially. Игра заполняет весь контейнер без внутренних рамок редактора.';$('#exportCode').value=`<iframe srcdoc="${exportHtml().replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}" style="display:block;width:100%;height:100%;border:0;margin:0;padding:0;background:transparent" allowfullscreen></iframe>`;$('#exportDialog').showModal()};
-  $('#minifyBtn').onclick=show;$('#embedBtn').onclick=show;$('#downloadLight').onclick=()=>dl(exportHtml().replace(/>\n</g,'><'),safeName()+'-light.html','text/html');$('#copyCode').onclick=async()=>{await navigator.clipboard.writeText($('#exportCode').value);$('#copyStatus').textContent='Код скопирован'};$('.dialog-close').onclick=()=>$('#exportDialog').close();
+  $('#saveBtn').onclick=()=>dl(JSON.stringify(project,null,2),safeName()+'.football-project.json','application/json');$('#loadBtn').onclick=()=>$('#projectFile').click();$('#projectFile').onchange=loadProject;
+  FootballExport.bind();$('.dialog-close').onclick=()=>$('#exportDialog').close();
   $$('.preview-toolbar [data-scale]').forEach(b=>b.onclick=()=>{$$('.preview-toolbar [data-scale]').forEach(x=>x.classList.toggle('active',x===b));$('#game').style.transform=`scale(${b.dataset.scale})`});$('#fullscreenBtn').onclick=()=>$('#game').requestFullscreen?.();
   $$('.mobile-switch button').forEach(b=>b.onclick=()=>{document.body.dataset.mobileView=b.dataset.view;$$('.mobile-switch button').forEach(x=>x.classList.toggle('active',x===b))});document.body.dataset.mobileView='editor';document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();restore(hi+(e.shiftKey?1:-1))}})
 }
@@ -318,10 +318,11 @@ if(!PLAY_ONLY){
   sync();
   renderPlayers();
   renderQuestions();
-  renderKeeperTaskEditor();
+  renderKeeperTaskEditor();renderCatchTaskEditor();
   history=[JSON.stringify(project)];
   bindEditor();
+  if(typeof bindTeacherTools==='function')bindTeacherTools();
   histBtns();
   initDraft();
 }
-$('#game').addEventListener('click',gameClick);if(!PLAY_ONLY)$('#game').addEventListener('pointerdown',e=>{const ghResize=e.target.closest('[data-resize-goal-hit]');if(ghResize){resizeGoalHitStart(e);return}const gh=e.target.closest('[data-goal-hit]');if(gh){dragGoalHitStart(e);return}const rp=e.target.closest('[data-resize-player]');if(rp){resizePlayerStart(e,rp.dataset.resizePlayer);return}const rtk=e.target.closest('[data-resize-team-keeper]');if(rtk){resizeTeamKeeperStart(e);return}const tk=e.target.closest('[data-team-keeper]');if(tk){dragTeamKeeperStart(e);return}const rk=e.target.closest('[data-resize-field-keeper]');if(rk){resizeFieldKeeperStart(e);return}const fk=e.target.closest('[data-field-keeper]');if(fk){G.editFieldKeeper=true;G.editTeamKeeper=false;G.editPlayer=null;dragFieldKeeperStart(e);return}const p=e.target.closest('[data-player]');if(p&&editorMode()){G.editPlayer=p.dataset.player;G.editFieldKeeper=false;G.editTeamKeeper=false;dragStart(e,p.dataset.player)}});reset();
+$('#game').addEventListener('click',gameClick);if(!PLAY_ONLY)$('#game').addEventListener('pointerdown',e=>{if(visualGeometryPointer(e))return;const ghResize=e.target.closest('[data-resize-goal-hit]');if(ghResize){resizeGoalHitStart(e);return}const gh=e.target.closest('[data-goal-hit]');if(gh){dragGoalHitStart(e);return}const rp=e.target.closest('[data-resize-player]');if(rp){resizePlayerStart(e,rp.dataset.resizePlayer);return}const rtk=e.target.closest('[data-resize-team-keeper]');if(rtk){resizeTeamKeeperStart(e);return}const tk=e.target.closest('[data-team-keeper]');if(tk){dragTeamKeeperStart(e);return}const rk=e.target.closest('[data-resize-field-keeper]');if(rk){resizeFieldKeeperStart(e);return}const fk=e.target.closest('[data-field-keeper]');if(fk){G.editFieldKeeper=true;G.editTeamKeeper=false;G.editPlayer=null;dragFieldKeeperStart(e);return}const p=e.target.closest('[data-player]');if(p&&editorMode()){G.editPlayer=p.dataset.player;G.editFieldKeeper=false;G.editTeamKeeper=false;dragStart(e,p.dataset.player)}});reset();
