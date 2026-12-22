@@ -7,7 +7,7 @@ import vm from 'node:vm';
 const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
 const index=read('index.html');
 const sources=[...index.matchAll(/<script src="([^"?]+)\?v=/g)].map(m=>read(m[1]));
-function harness(scripts=sources,storage={getItem(){},setItem(){},removeItem(){}}){
+function harness(scripts=sources,storage={getItem(){},setItem(){},removeItem(){}},extra={}){
   const events=new Map(), elements=new Map(),timers=new Map();
   let tick;
   const element=()=>({
@@ -28,7 +28,7 @@ function harness(scripts=sources,storage={getItem(){},setItem(){},removeItem(){}
     crypto,window:{addEventListener:doc.addEventListener},document:doc,localStorage:storage,
     confirm:()=>true,Option:class{constructor(label,value){this.value=value}},
     requestAnimationFrame(){},clearInterval(){tick=null},setInterval(fn){tick=fn;return 1},
-    setTimeout(fn){const id=Symbol();timers.set(id,fn);return id},clearTimeout(id){timers.delete(id)}
+    setTimeout(fn){const id=Symbol();timers.set(id,fn);return id},clearTimeout(id){timers.delete(id)},...extra
   });
   const run=code=>vm.runInContext(code,ctx);
   for(const script of scripts)run(script);
@@ -264,4 +264,20 @@ test('A late file read and a previous save timer cannot replace a newer import',
   await slow;h.flush();
   assert.equal(storage.writes,1);
   assert.equal(reopen(storage).run('keeperQuestions().length'),3);
+});
+
+// An asynchronous transaction mock tests the large-draft path regardless of localStorage quota.
+function indexedDraft(){let value,created=false;const db={objectStoreNames:{contains:()=>created},createObjectStore(){created=true},close(){},transaction(){const tx={objectStore(){function request(result,commit){const req={};queueMicrotask(()=>{req.result=result;req.onsuccess?.();commit?.();tx.oncomplete?.()});return req}return {get(){return request(value)},put(next){return request('active',()=>{value=next})}}}};return tx}};return {open(){const req={};queueMicrotask(()=>{req.result=db;if(!created)req.onupgradeneeded?.();req.onsuccess?.()});return req},value:()=>value}}
+const idle=()=>new Promise(setImmediate);
+test('Large customized drafts use IndexedDB and resume with exact custom media even when localStorage is full',async()=>{
+  const indexedDB=indexedDraft(),storage=draftStorage();storage.setItem=()=>{throw Object.assign(new Error(),{name:'QuotaExceededError'})};
+  const h=harness(sources,storage,{indexedDB});await idle();
+  const custom=h.run("project.mode='keeper';project.meta.title='Мой проект';project.media.keeperBackground='data:image/png;base64,'+'A'.repeat(6*1024*1024);project.media.keeper='data:image/gif;base64,custom';JSON.stringify(project)");
+  await importText(h,custom);assert.equal(JSON.parse(indexedDB.value()).meta.title,'Мой проект');assert.equal(storage.value,null);
+  const reopened=harness(sources,storage,{indexedDB});await idle();assert.equal(reopened.run("$('#resumeDialog').open"),true);assert.equal(reopened.run("$('#resumeTitle').textContent"),'Мой проект');reopened.run("$('#resumeProject').onclick()");assert.equal(reopened.run('project.media.keeperBackground.length'),6*1024*1024+22);assert.equal(reopened.run('project.media.keeper'),'data:image/gif;base64,custom');assert.equal(reopened.run('project.mode'),'keeper');
+  await reopened.run('newProject()');assert.equal(indexedDB.value(),null);const fresh=harness(sources,storage,{indexedDB});await idle();assert.ok(!fresh.run("$('#resumeDialog').open"));
+});
+test('Previous localStorage drafts migrate only after successful continue',async()=>{
+  const indexedDB=indexedDraft();const text=harness().run("project.meta.title='Старый черновик';JSON.stringify(project)");const storage=draftStorage(text);
+  const h=harness(sources,storage,{indexedDB});await idle();assert.equal(storage.value,text);h.run("$('#resumeProject').onclick()");await idle();assert.equal(storage.value,null);assert.equal(JSON.parse(indexedDB.value()).meta.title,'Старый черновик');
 });

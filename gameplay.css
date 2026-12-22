@@ -442,3 +442,8 @@
   .mode-keeper .task-card{width:100%;max-height:100%;padding:14px}
   .mode-keeper .keeper-hint{font-size:10px}
 }
+
+/* A user-provided keeper background must not be hidden by the stock pitch. */
+.mode-keeper.has-keeper-background .keeper-mode{background:transparent}
+.mode-keeper.has-keeper-background .keeper-mode::before,
+.mode-keeper.has-keeper-background .keeper-mode::after{display:none}

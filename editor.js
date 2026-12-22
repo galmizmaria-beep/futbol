@@ -26,45 +26,45 @@ body{display:block!important;min-height:0!important}
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"><\/script>
 <script>${js}<\/script></body></html>`;
 }
-const DRAFT_KEY='football-editor-draft-v2';
-let pendingDraft=null;
-let loadSequence=0;
-
-function saveStatus(message,failed=false){
-  const el=$('#saveState');
-  el.textContent=message;
-  el.classList.toggle('save-error',failed);
-}
-
-function cancelDraftSave(){
-  clearTimeout(saveTimer);
-  pendingDraft=null;
-}
-
+const DRAFT_KEY='football-editor-draft-v2'; // legacy localStorage key
+const DRAFT_DB='football-editor-v3';
+let pendingDraft=null,loadSequence=0,draftRevision=0,draftWriteTail=Promise.resolve(),draftDB=null,draftWriting=0;
+function saveStatus(message,failed=false){const el=$('#saveState');el.textContent=message;el.classList.toggle('save-error',failed)}
+function cancelDraftSave(){clearTimeout(saveTimer);pendingDraft=null;++draftRevision}
+function openDraftDB(){return new Promise((resolve,reject)=>{
+  const request=indexedDB.open(DRAFT_DB,1);
+  request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains('projects'))request.result.createObjectStore('projects')};
+  request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>db.close();resolve(db)};
+  request.onerror=()=>reject(request.error);request.onblocked=()=>reject(Error('Хранилище занято другой вкладкой'));
+})}
+function draftTransaction(mode,action){return new Promise((resolve,reject)=>{
+  const tx=draftDB.transaction('projects',mode),store=tx.objectStore('projects');let result;
+  const request=action(store);if(request)request.onsuccess=()=>{result=request.result};
+  tx.oncomplete=()=>resolve(result);tx.onerror=()=>reject(tx.error||request?.error);tx.onabort=()=>reject(tx.error||Error('Не удалось завершить сохранение'));
+})}
+function removeLegacy(){try{localStorage.removeItem(DRAFT_KEY)}catch{}}
+function storageWarning(error){const reason=error?.name==='QuotaExceededError'?'В браузере не хватает места.':'Браузер не сохранил черновик.';saveStatus('Черновик не сохранён. Нажмите «Сохранить».',true);toast(reason+' Скачайте проект кнопкой «Сохранить».')}
 function flushDraft(){
-  if(pendingDraft===null)return true;
   clearTimeout(saveTimer);
-  try{
-    // One atomic replacement. A failed write must leave the previous draft intact.
-    localStorage.setItem(DRAFT_KEY,pendingDraft);
-    pendingDraft=null;
-    saveStatus('Сохранено локально');
-    return true;
-  }catch(error){
-    const reason=error.name==='QuotaExceededError'?'В браузере не хватает места.':'Браузер не сохранил черновик.';
-    saveStatus('Черновик не сохранён. Нажмите «Сохранить».',true);
-    toast(reason+' Скачайте проект кнопкой «Сохранить».');
-    return false;
+  if(pendingDraft===null)return draftDB?draftWriteTail:true;
+  const snapshot=pendingDraft,revision=draftRevision;pendingDraft=null;
+  if(!draftDB){ // Older browsers, or IndexedDB is unavailable.
+    try{localStorage.setItem(DRAFT_KEY,snapshot);saveStatus('Сохранено локально');return true}
+    catch(error){pendingDraft=snapshot;storageWarning(error);return false}
   }
+  ++draftWriting;saveStatus('Сохранение проекта…');
+  const operation=draftWriteTail.then(async()=>{
+    try{await draftTransaction('readwrite',store=>store.put(snapshot,'active'));removeLegacy();if(revision===draftRevision)saveStatus('Сохранено локально');return true}
+    catch(error){if(revision===draftRevision){pendingDraft=snapshot;storageWarning(error)}return false}
+    finally{--draftWriting}
+  });
+  draftWriteTail=operation;return operation;
 }
-
 function queueDraft(snapshot){
-  clearTimeout(saveTimer);
-  pendingDraft=snapshot;
-  saveStatus('Есть изменения');
-  saveTimer=setTimeout(flushDraft,500);
+  clearTimeout(saveTimer);pendingDraft=snapshot;++draftRevision;saveStatus('Есть изменения');
+  // Start writes promptly; new media and imports also flush explicitly.
+  saveTimer=setTimeout(flushDraft,draftDB?120:500);
 }
-
 function parseProject(text){
   const data=JSON.parse(text.replace(/^\uFEFF/,''));
   if(!data||!Array.isArray(data.questions)||!data.questions.length||
@@ -120,38 +120,32 @@ async function loadProject(e){
   }
   if(dialog.open)dialog.close();
   // Even an unedited import is now the active draft, before any reload can run.
-  pendingDraft=history[0];
-  if(flushDraft())toast('Проект загружен и сохранён в браузере');
+  pendingDraft=history[0];++draftRevision;
+  if(await flushDraft())toast('Проект загружен и сохранён в браузере');
 }
 
 function newProject(){
   if(!confirm('Начать заново? Текущий черновик в браузере будет удалён.'))return;
-  try{
-    localStorage.removeItem(DRAFT_KEY);
-  }catch{
-    const message='Браузер не разрешил удалить черновик.';
-    if($('#resumeDialog').open)$('#resumeError').textContent=message;
-    else toast(message);
-    return;
-  }
-  ++loadSequence;
-  openProject(defaults());
-  saveStatus('Новый проект');
-  if($('#resumeDialog').open)$('#resumeDialog').close();
+  ++loadSequence;cancelDraftSave();mediaRequests.clear();
+  const finish=()=>{openProject(defaults());saveStatus('Новый проект');if($('#resumeDialog').open)$('#resumeDialog').close()};
+  const error=()=>{const message='Браузер не разрешил удалить черновик.';if($('#resumeDialog').open)$('#resumeError').textContent=message;else toast(message)};
+  if(!draftDB){try{localStorage.removeItem(DRAFT_KEY);finish()}catch{error()}return}
+  $('#app').inert=true;const deletion=draftWriteTail.then(async()=>{try{await draftTransaction('readwrite',store=>store.put(null,'active'));removeLegacy();finish();return true}catch{error();return false}finally{$('#app').inert=false}});
+  draftWriteTail=deletion;return deletion;
 }
-
 function initDraft(){
   window.addEventListener('pagehide',flushDraft);
-  document.addEventListener('visibilitychange',()=>{
-    if(document.visibilityState==='hidden')flushDraft();
-  });
-  let saved;
-  try{
-    saved=localStorage.getItem(DRAFT_KEY);
-  }catch{
-    saveStatus('Черновик недоступен. Сохраняйте проект в файл.',true);
-    return;
-  }
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushDraft()});
+  window.addEventListener('beforeunload',event=>{if(pendingDraft!==null||draftWriting||mediaRequests.size){flushDraft();event.preventDefault();event.returnValue=''}});
+  const legacy=()=>{try{return localStorage.getItem(DRAFT_KEY)}catch{saveStatus('Черновик недоступен. Сохраняйте проект в файл.',true);return null}};
+  if(typeof indexedDB==='undefined'){showDraft(legacy());return}
+  // No edits while an existing draft is being looked up. Never initialize over it.
+  $('#app').inert=true;saveStatus('Поиск черновика…');
+  openDraftDB().then(async db=>{draftDB=db;const stored=await draftTransaction('readonly',store=>store.get('active'));saveStatus('Новый проект');showDraft(stored===undefined?legacy():stored,stored===undefined)})
+    .catch(()=>{draftDB=null;saveStatus('Ограниченное хранилище. Сохраняйте проект в файл.',true);showDraft(legacy())})
+    .finally(()=>{$('#app').inert=false});
+}
+function showDraft(saved,migrate=false){
   if(saved==null)return;
   const dialog=$('#resumeDialog');
   const error=$('#resumeError');
@@ -173,8 +167,8 @@ function initDraft(){
       try{
         openProject(data);
         ++loadSequence;
-        saveStatus('Сохранено локально');
         dialog.close();
+        if(migrate){pendingDraft=history[0];++draftRevision;flushDraft()}else saveStatus('Сохранено локально');
       }catch{
         error.textContent='Не удалось открыть черновик. Скачайте его копию или выберите другой файл.';
       }
@@ -223,8 +217,9 @@ function bindEditor(){if(PLAY_ONLY)return;
   const controlIds=['projectTitle','localeSelect','livesInput','timerInput','timerEnabled','soundEnabled','reducedMotion','publicUrl','fieldPassMode','fieldAnimation','fieldKeeperAnimation','fieldKeeperSide','keeperDifficulty','accentColor','cardColor','textColor','buttonColor','questionSize','answerSize','cardOpacity','mathPreviewEnabled','questionFont','answerFont','inputBg','glowSelect','winTitle','winCardColor','winBgColor','winTextColor','winGlow','loseTitle','loseCardColor','loseBgColor','loseTextColor','loseGlow','fieldMarkX','fieldMarkY','fieldMarkW','fieldMarkH','goalX','goalY','goalW','goalH','goalHitX','goalHitY','goalHitW','goalHitH','keeperX','keeperY','keeperSize','ballX','ballY','ballSize'];
   controlIds.forEach(id=>{const el=$('#'+id);if(el)el.addEventListener(['localeSelect','timerEnabled','soundEnabled','reducedMotion','fieldPassMode','fieldAnimation','fieldKeeperAnimation','fieldKeeperSide','keeperDifficulty','mathPreviewEnabled','winGlow','loseGlow'].includes(id)?'change':'input',readControls)});
   const resetFieldSequence=()=>{const list=typeof orderedPlayers==='function'?orderedPlayers():project.players;G.active=project.fieldPassMode==='ordered'?(project.media.teamKeeper?'__teamKeeper__':list[0]?.id||null):project.players[0]?.id||null;G.task=false;G.pending=null;G.previewQuestionId=null;renderGame();changed(false)};const passMode=$('#fieldPassMode');if(passMode)passMode.onchange=()=>{project.fieldPassMode=passMode.value;resetFieldSequence()};const keeperSide=$('#fieldKeeperSide');if(keeperSide)keeperSide.onchange=()=>{project.fieldKeeperSide=keeperSide.value;project.media.teamKeeperX=keeperSide.value==='right'?94:6;resetFieldSequence()};
-  [['fieldBackgroundFile','fieldBackground'],['teamKeeperFile','teamKeeper'],['fieldKeeperFile','fieldKeeper'],['keeperBackgroundFile','keeperBackground'],['keeperFile','keeper'],['goalFile','goal']].forEach(([id,k])=>$('#'+id).onchange=async e=>{await mediaInput(e.target,k);if(k==='teamKeeper'&&project.mode==='field'&&project.fieldPassMode==='ordered')resetFieldSequence()});
-  const resultAssetInput=async(inp,kind)=>{const file=inp.files?.[0];if(!file)return;try{project.resultScreens[kind].asset=await toData(file,1200,.84);mediaPreviews();changed(false);renderGame()}catch(e){toast(e.message)}inp.value=''};
+  [['fieldBackgroundFile','fieldBackground'],['teamKeeperFile','teamKeeper'],['fieldKeeperFile','fieldKeeper'],['keeperBackgroundFile','keeperBackground'],['keeperFile','keeper'],['goalFile','goal']].forEach(([id,k])=>$('#'+id).onchange=async e=>{const loaded=await mediaInput(e.target,k);if(loaded&&k==='teamKeeper'&&project.mode==='field'&&project.fieldPassMode==='ordered')resetFieldSequence()});
+  $('#goalBackdrop').onchange=e=>{project.media.goalBackdrop=e.target.checked;changed()};
+  const resultAssetInput=async(inp,kind)=>{const req=beginMedia(inp,'result:'+kind);if(!req)return;try{const data=await toData(req.file);if(!mediaCurrent(req))return;project.resultScreens[kind].asset=data;mediaPreviews();changed(false);renderGame();await flushDraft()}catch(e){if(mediaCurrent(req))toast(e.message||'Не удалось загрузить изображение')}finally{if(mediaRequests.get(req.key)===req)mediaRequests.delete(req.key)}};
   $('#winAssetFile').onchange=e=>resultAssetInput(e.target,'win');
   $('#loseAssetFile').onchange=e=>resultAssetInput(e.target,'lose');
   const previewResult=kind=>{reset(false);G.running=false;G.ended=true;G.result=kind;G.task=false;stopTimer();renderGame()};
@@ -238,7 +233,7 @@ function bindEditor(){if(PLAY_ONLY)return;
   $('#playerList').onchange=e=>{if(e.target.classList.contains('player-file')){playerInput(e.target,e.target.dataset.id);return}if(e.target.classList.contains('player-animation')){const p=project.players.find(p=>p.id===e.target.dataset.id);if(p){p.animation=e.target.value;changed(false);renderGame()}}};
   $('#playerList').onclick=e=>{
     const edit=e.target.closest('[data-edit-player]');if(edit){selectPlayerForEdit(edit.dataset.editPlayer);return}
-    const clear=e.target.closest('[data-clear]');if(clear){const p=project.players.find(p=>p.id===clear.dataset.clear);if(p){p.asset='';G.editPlayer=clear.dataset.clear;renderPlayers();renderGame();changed(false)}return}
+    const clear=e.target.closest('[data-clear]');if(clear){mediaRequests.delete('player:'+clear.dataset.clear);const p=project.players.find(p=>p.id===clear.dataset.clear);if(p){p.asset='';G.editPlayer=clear.dataset.clear;renderPlayers();renderGame();changed(false)}return}
     const remove=e.target.closest('[data-remove-player]');if(remove){if(project.players.length<=1){toast('Оставьте хотя бы одного игрока.');return}const id=remove.dataset.removePlayer,p=project.players.find(x=>x.id===id);project.players=project.players.filter(x=>x.id!==id);if(p?.questionId&&!project.keeperQuestionIds.includes(p.questionId))project.questions=project.questions.filter(q=>q.id!==p.questionId);if(G.editPlayer===id)G.editPlayer=project.players[0]?.id||null;ensure();renderPlayers();renderQuestions();reset();changed(false);return}
   };
   $('#questionList').onclick=e=>{const b=e.target.closest('[data-q]');if(b){activeQ=b.dataset.q;G.previewQuestionId=activeQ;G.task=true;renderQuestions();renderGame()}};
