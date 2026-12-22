@@ -26,7 +26,166 @@ body{display:block!important;min-height:0!important}
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"><\/script>
 <script>${js}<\/script></body></html>`;
 }
-function loadProject(e){const f=e.target.files?.[0];if(!f)return;f.text().then(t=>{project=JSON.parse(t);ensure();activeQ=project.questions[0]?.id||null;history=[JSON.stringify(project)];hi=0;sync();renderPlayers();renderQuestions();renderKeeperTaskEditor();reset();toast('Проект загружен')}).catch(x=>toast('Ошибка: '+x.message));e.target.value=''}
+const DRAFT_KEY='football-editor-draft-v2';
+let pendingDraft=null;
+let loadSequence=0;
+
+function saveStatus(message,failed=false){
+  const el=$('#saveState');
+  el.textContent=message;
+  el.classList.toggle('save-error',failed);
+}
+
+function cancelDraftSave(){
+  clearTimeout(saveTimer);
+  pendingDraft=null;
+}
+
+function flushDraft(){
+  if(pendingDraft===null)return true;
+  clearTimeout(saveTimer);
+  try{
+    // One atomic replacement. A failed write must leave the previous draft intact.
+    localStorage.setItem(DRAFT_KEY,pendingDraft);
+    pendingDraft=null;
+    saveStatus('Сохранено локально');
+    return true;
+  }catch(error){
+    const reason=error.name==='QuotaExceededError'?'В браузере не хватает места.':'Браузер не сохранил черновик.';
+    saveStatus('Черновик не сохранён. Нажмите «Сохранить».',true);
+    toast(reason+' Скачайте проект кнопкой «Сохранить».');
+    return false;
+  }
+}
+
+function queueDraft(snapshot){
+  clearTimeout(saveTimer);
+  pendingDraft=snapshot;
+  saveStatus('Есть изменения');
+  saveTimer=setTimeout(flushDraft,500);
+}
+
+function parseProject(text){
+  const data=JSON.parse(text.replace(/^\uFEFF/,''));
+  if(!data||!Array.isArray(data.questions)||!data.questions.length||
+    data.questions.some(q=>!q||typeof q.text!=='string')||
+    (data.players!=null&&!Array.isArray(data.players))){
+    throw new Error('В файле нет данных футбольного проекта.');
+  }
+  return data;
+}
+
+function refreshProject(){
+  sync();
+  renderPlayers();
+  renderQuestions();
+  renderKeeperTaskEditor();
+  reset();
+}
+
+function openProject(data){
+  const previous=project,previousQuestion=activeQ;
+  try{
+    project=data;
+    activeQ=null;
+    refreshProject();
+  }catch(error){
+    project=previous;
+    activeQ=previousQuestion;
+    refreshProject();
+    throw error;
+  }
+  cancelDraftSave();
+  history=[JSON.stringify(project)];
+  hi=0;
+  histBtns();
+}
+
+async function loadProject(e){
+  const file=e.target.files?.[0];
+  if(!file)return;
+  e.target.value='';
+  const request=++loadSequence;
+  const dialog=$('#resumeDialog');
+  try{
+    const text=await file.text();
+    if(request!==loadSequence)return;
+    openProject(parseProject(text));
+  }catch(error){
+    if(request!==loadSequence)return;
+    const message='Не удалось открыть файл. Выберите сохранённый проект .football-project.json.';
+    if(dialog.open)$('#resumeError').textContent=message;
+    else toast(message);
+    return;
+  }
+  if(dialog.open)dialog.close();
+  // Even an unedited import is now the active draft, before any reload can run.
+  pendingDraft=history[0];
+  if(flushDraft())toast('Проект загружен и сохранён в браузере');
+}
+
+function newProject(){
+  if(!confirm('Начать заново? Текущий черновик в браузере будет удалён.'))return;
+  try{
+    localStorage.removeItem(DRAFT_KEY);
+  }catch{
+    const message='Браузер не разрешил удалить черновик.';
+    if($('#resumeDialog').open)$('#resumeError').textContent=message;
+    else toast(message);
+    return;
+  }
+  ++loadSequence;
+  openProject(defaults());
+  saveStatus('Новый проект');
+  if($('#resumeDialog').open)$('#resumeDialog').close();
+}
+
+function initDraft(){
+  window.addEventListener('pagehide',flushDraft);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='hidden')flushDraft();
+  });
+  let saved;
+  try{
+    saved=localStorage.getItem(DRAFT_KEY);
+  }catch{
+    saveStatus('Черновик недоступен. Сохраняйте проект в файл.',true);
+    return;
+  }
+  if(saved==null)return;
+  const dialog=$('#resumeDialog');
+  const error=$('#resumeError');
+  const resume=$('#resumeProject');
+  dialog.addEventListener('close',()=>{
+    resume.onclick=null;
+    $('#downloadDraft').onclick=null;
+  },{once:true});
+  // Never dismiss a failed restore into an empty editor that could overwrite it.
+  dialog.addEventListener('cancel',e=>e.preventDefault());
+  $('#downloadDraft').onclick=()=>dl(saved,'draft.football-project.json','application/json');
+  $('#chooseProject').onclick=()=>$('#resumeFile').click();
+  $('#resumeFile').onchange=loadProject;
+  $('#resetProject').onclick=newProject;
+  try{
+    const data=parseProject(saved);
+    $('#resumeTitle').textContent=data.meta?.title||'Без названия';
+    resume.onclick=()=>{
+      try{
+        openProject(data);
+        ++loadSequence;
+        saveStatus('Сохранено локально');
+        dialog.close();
+      }catch{
+        error.textContent='Не удалось открыть черновик. Скачайте его копию или выберите другой файл.';
+      }
+    };
+  }catch{
+    resume.disabled=true;
+    error.textContent='Не удалось прочитать черновик. Скачайте его копию или выберите другой файл.';
+  }
+  dialog.showModal();
+}
+
 function renderKeeperTaskEditor(){if(PLAY_ONLY)return;const box=$('#keeperTaskEditor'),list=keeperQuestions();if(!box)return;box.innerHTML=`<div class="keeper-task-list">${list.map((q,i)=>`<details class="keeper-task-item" ${G.keeperEditIndex===i?'open':''}><summary>Задание ${i+1}: ${esc(q.text).slice(0,42)}</summary><div class="keeper-task-body">${renderInlineTask(q,'keeper:'+i)}<button class="delete-keeper-task" data-keeper-index="${i}" type="button">Удалить задание</button></div></details>`).join('')}</div><button id="addKeeperTask" type="button">＋ Добавить задание</button>`}
 function inlineTaskInput(e){
   const pid=e.target.dataset.player;if(!pid)return;const keeperMatch=pid.match(/^keeper:(\d+)$/),keeperIndex=keeperMatch?+keeperMatch[1]:null;
@@ -88,7 +247,7 @@ function bindEditor(){if(PLAY_ONLY)return;
   $('#addPlayer').onclick=()=>{const p=player(project.players.length);project.players.push(p);const q=question();project.questions.push(q);p.questionId=q.id;G.editPlayer=p.id;renderPlayers();renderQuestions();renderGame();changed(false)};
   $('#testGame').onclick=()=>{G.editorTest=!G.editorTest;G.editPlayer=null;G.editFieldKeeper=false;G.previewQuestionId=null;G.task=false;$('#testGame').textContent=G.editorTest?'✎ Вернуться к редактированию':'▶ Тест игры';$('#testGame').classList.toggle('active',G.editorTest);reset()};
   $('#restartPreview').onclick=()=>reset();$('#undoBtn').onclick=()=>restore(hi-1);$('#redoBtn').onclick=()=>restore(hi+1);
-  $('#newBtn').onclick=()=>{if(confirm('Создать новый проект?')){localStorage.removeItem('football-editor-draft-v2');project=defaults();ensure();activeQ=project.questions[0].id;history=[JSON.stringify(project)];hi=0;sync();renderPlayers();renderQuestions();renderKeeperTaskEditor();reset()}};
+  $('#newBtn').onclick=newProject;
   $('#saveBtn').onclick=()=>dl(JSON.stringify(project,null,2),safeName()+'.football-project.json','application/json');$('#loadBtn').onclick=()=>$('#projectFile').click();$('#projectFile').onchange=loadProject;$('#htmlBtn').onclick=()=>dl(exportHtml(),safeName()+'.html','text/html');
   const show=()=>{$('#dialogTitle').textContent='Код для Genially';$('#dialogText').textContent='Вставьте этот iframe в Genially. Игра заполняет весь контейнер без внутренних рамок редактора.';$('#exportCode').value=`<iframe srcdoc="${exportHtml().replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}" style="display:block;width:100%;height:100%;border:0;margin:0;padding:0;background:transparent" allowfullscreen></iframe>`;$('#exportDialog').showModal()};
   $('#minifyBtn').onclick=show;$('#embedBtn').onclick=show;$('#downloadLight').onclick=()=>dl(exportHtml().replace(/>\n</g,'><'),safeName()+'-light.html','text/html');$('#copyCode').onclick=async()=>{await navigator.clipboard.writeText($('#exportCode').value);$('#copyStatus').textContent='Код скопирован'};$('.dialog-close').onclick=()=>$('#exportDialog').close();
@@ -158,4 +317,16 @@ function previewFonts(){
   }
 }
 
-ensure();if(!PLAY_ONLY){installFonts();sync();renderPlayers();renderQuestions();renderKeeperTaskEditor();history=[JSON.stringify(project)];bindEditor();histBtns();const saved=localStorage.getItem('football-editor-draft-v2');if(saved){const dlg=$('#resumeDialog');if(dlg){dlg.showModal();$('#resumeProject').onclick=()=>{try{project=JSON.parse(saved);ensure();sync();renderPlayers();renderQuestions();renderKeeperTaskEditor();reset();history=[JSON.stringify(project)];hi=0;histBtns()}catch{}dlg.close()};$('#resetProject').onclick=()=>{localStorage.removeItem('football-editor-draft-v2');project=defaults();ensure();sync();renderPlayers();renderQuestions();renderKeeperTaskEditor();reset();history=[JSON.stringify(project)];hi=0;histBtns();dlg.close()}}}}$('#game').addEventListener('click',gameClick);if(!PLAY_ONLY)$('#game').addEventListener('pointerdown',e=>{const ghResize=e.target.closest('[data-resize-goal-hit]');if(ghResize){resizeGoalHitStart(e);return}const gh=e.target.closest('[data-goal-hit]');if(gh){dragGoalHitStart(e);return}const rp=e.target.closest('[data-resize-player]');if(rp){resizePlayerStart(e,rp.dataset.resizePlayer);return}const rtk=e.target.closest('[data-resize-team-keeper]');if(rtk){resizeTeamKeeperStart(e);return}const tk=e.target.closest('[data-team-keeper]');if(tk){dragTeamKeeperStart(e);return}const rk=e.target.closest('[data-resize-field-keeper]');if(rk){resizeFieldKeeperStart(e);return}const fk=e.target.closest('[data-field-keeper]');if(fk){G.editFieldKeeper=true;G.editTeamKeeper=false;G.editPlayer=null;dragFieldKeeperStart(e);return}const p=e.target.closest('[data-player]');if(p&&editorMode()){G.editPlayer=p.dataset.player;G.editFieldKeeper=false;G.editTeamKeeper=false;dragStart(e,p.dataset.player)}});reset();
+ensure();
+if(!PLAY_ONLY){
+  installFonts();
+  sync();
+  renderPlayers();
+  renderQuestions();
+  renderKeeperTaskEditor();
+  history=[JSON.stringify(project)];
+  bindEditor();
+  histBtns();
+  initDraft();
+}
+$('#game').addEventListener('click',gameClick);if(!PLAY_ONLY)$('#game').addEventListener('pointerdown',e=>{const ghResize=e.target.closest('[data-resize-goal-hit]');if(ghResize){resizeGoalHitStart(e);return}const gh=e.target.closest('[data-goal-hit]');if(gh){dragGoalHitStart(e);return}const rp=e.target.closest('[data-resize-player]');if(rp){resizePlayerStart(e,rp.dataset.resizePlayer);return}const rtk=e.target.closest('[data-resize-team-keeper]');if(rtk){resizeTeamKeeperStart(e);return}const tk=e.target.closest('[data-team-keeper]');if(tk){dragTeamKeeperStart(e);return}const rk=e.target.closest('[data-resize-field-keeper]');if(rk){resizeFieldKeeperStart(e);return}const fk=e.target.closest('[data-field-keeper]');if(fk){G.editFieldKeeper=true;G.editTeamKeeper=false;G.editPlayer=null;dragFieldKeeperStart(e);return}const p=e.target.closest('[data-player]');if(p&&editorMode()){G.editPlayer=p.dataset.player;G.editFieldKeeper=false;G.editTeamKeeper=false;dragStart(e,p.dataset.player)}});reset();

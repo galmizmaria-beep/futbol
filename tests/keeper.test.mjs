@@ -7,13 +7,14 @@ import vm from 'node:vm';
 const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
 const index=read('index.html');
 const sources=[...index.matchAll(/<script src="([^"?]+)\?v=/g)].map(m=>read(m[1]));
-function harness(scripts=sources){
+function harness(scripts=sources,storage={getItem(){},setItem(){},removeItem(){}}){
   const events=new Map(), elements=new Map(),timers=new Map();
   let tick;
   const element=()=>({
-    style:{setProperty(){}},dataset:{},classList:{add(){},toggle(){}},
-    closest(){return this},addEventListener(key,fn){this[key]=fn},insertAdjacentHTML(){},
-    append(){},getBoundingClientRect(){return {left:0,top:0,width:100,height:100}}
+    style:{setProperty(){}},dataset:{},classList:{add(){},remove(){},toggle(){}},
+    closest(){return this},listeners:{},addEventListener(key,fn){this.listeners[key]=fn},insertAdjacentHTML(){},
+    append(){},add(){},showModal(){this.open=true},close(){this.open=false;this.listeners.close?.()},
+    getBoundingClientRect(){return {left:0,top:0,width:100,height:100}}
   });
   const doc={
     body:element(),head:element(),createElement:element,querySelectorAll:()=>[],
@@ -24,7 +25,8 @@ function harness(scripts=sources){
     addEventListener(key,fn){events.set(key,fn)},removeEventListener(key){events.delete(key)}
   };
   const ctx=vm.createContext({
-    crypto,window:{},document:doc,localStorage:{getItem(){},setItem(){}},
+    crypto,window:{addEventListener:doc.addEventListener},document:doc,localStorage:storage,
+    confirm:()=>true,Option:class{constructor(label,value){this.value=value}},
     requestAnimationFrame(){},clearInterval(){tick=null},setInterval(fn){tick=fn;return 1},
     setTimeout(fn){const id=Symbol();timers.set(id,fn);return id},clearTimeout(id){timers.delete(id)}
   });
@@ -41,7 +43,7 @@ function harness(scripts=sources){
     run('G.selected=new Set([curQ().options['+(ok?0:1)+'].id]);checkTask();checkTask()');
     flush();
   }
-  return {run,flush,aim,answer,tick:()=>tick(),html:()=>doc.querySelector('#game').innerHTML};
+  return {run,flush,aim,answer,fire:key=>events.get(key)(),tick:()=>tick(),html:()=>doc.querySelector('#game').innerHTML};
 }
 function game(count,settings={}){
   const h=harness();
@@ -128,7 +130,7 @@ test('Field mode pass still awards points',()=>{
 test('Settings toggle dependent controls and undo restores the target',()=>{
   const h=game(2);
   h.run(`function configure(id,value,type='select-one'){
-    $('#penaltySettings').change({target:{id,type,value,checked:value}});
+    $('#penaltySettings').listeners.change({target:{id,type,value,checked:value}});
   }
   configure('keeperWin','goals');configure('keeperGoals','5');`);
   assert.equal(h.run("$('#keeperGoals').hidden"),false);
@@ -158,4 +160,108 @@ test('All editor languages have the penalty labels and all bundled families incl
     assert.equal(h.run(`['tasks','accuracy','review','retry','miss'].every(k=>!!I18N['${locale}']?.[k])`),true,locale);
   }
   assert.equal(h.run("Object.values(window.FOOTBALL_FONTS).every(css=>css.includes('U+0400-045F')&&css.includes('data:font/woff2;base64,d09GMg'))"),true);
+});
+
+const draftKey='football-editor-draft-v2';
+function draftStorage(value=null){
+  return {
+    value,writes:0,
+    getItem(key){assert.equal(key,draftKey);return this.value},
+    setItem(key,next){assert.equal(key,draftKey);this.writes++;this.value=next},
+    removeItem(key){assert.equal(key,draftKey);this.value=null}
+  };
+}
+const importText=(h,text)=>h.run('loadProject')({target:{files:[{text:async()=>text}]}});
+const currentTitle=h=>h.run('project.meta.title');
+function reopen(storage){
+  const h=harness(sources,storage);
+  assert.equal(h.run("$('#resumeDialog').open"),true);
+  h.run("$('#resumeProject').onclick()");
+  assert.equal(h.run("$('#resumeDialog').open"),false);
+  return h;
+}
+
+test('Import replaces a starter draft immediately, without edits or a timer tick',async()=>{
+  const storage=draftStorage(harness().run('JSON.stringify(project)'));
+  const lesson=game(15).run("project.meta.title='Серия пенальти';JSON.stringify(project)");
+  const first=reopen(storage);
+  await importText(first,lesson);
+  assert.equal(storage.writes,1);
+  assert.equal(JSON.parse(storage.value).meta.title,'Серия пенальти');
+  const second=reopen(storage);
+  assert.equal(second.run("$('#resumeTitle').textContent"),'Серия пенальти');
+  assert.equal(currentTitle(second),'Серия пенальти');
+  assert.equal(second.run('keeperQuestions().length'),15);
+  assert.equal(second.run('history.length'),1);
+  assert.equal(storage.writes,1);
+});
+
+test('Pending edits flush on hide, undo and redo survive refresh, and reset cancels writes',()=>{
+  const storage=draftStorage();
+  const h=harness(sources,storage);
+  const title=currentTitle(h);
+  h.run("project.meta.title='Изменение';changed(false)");
+  assert.equal(storage.value,null);
+  h.fire('pagehide');
+  assert.equal(currentTitle(reopen(storage)),'Изменение');
+  h.run('restore(0);document.visibilityState="hidden"');
+  h.fire('visibilitychange');
+  assert.equal(currentTitle(reopen(storage)),title);
+  h.run('restore(1)');h.flush();
+  assert.equal(currentTitle(reopen(storage)),'Изменение');
+  h.run("project.meta.title='Ещё правка';changed(false);newProject()");
+  h.flush();h.fire('pagehide');
+  assert.equal(storage.value,null);
+});
+
+test('Malformed drafts stay available for download and can be replaced by a valid file',async()=>{
+  const storage=draftStorage('{"unfinished"');
+  const h=harness(sources,storage);
+  assert.equal(h.run("$('#resumeDialog').open && $('#resumeProject').disabled"),true);
+  assert.match(h.run("$('#resumeError').textContent"),/Не удалось/);
+  await importText(h,'{}');h.flush();h.fire('pagehide');
+  assert.equal(storage.value,'{"unfinished"');
+  assert.equal(h.run("$('#resumeDialog').open"),true);
+  const lesson=game(3).run('JSON.stringify(project)');
+  await importText(h,lesson);
+  assert.equal(h.run("$('#resumeDialog').open"),false);
+  assert.equal(reopen(storage).run('keeperQuestions().length'),3);
+});
+
+test('A failed import preserves the active project, history and pending save',async()=>{
+  const storage=draftStorage();
+  const h=harness(sources,storage);
+  h.run("project.meta.title='Исходный';changed(false)");
+  await importText(h,'{"questions":[{"text":"Test"}],"players":[null]}');
+  assert.equal(currentTitle(h),'Исходный');
+  assert.equal(h.run('history.length'),2);
+  h.flush();
+  assert.equal(currentTitle(reopen(storage)),'Исходный');
+});
+
+test('Storage errors show an explicit warning and keep the previous draft intact',async()=>{
+  const previous=harness().run('JSON.stringify(project)');
+  const storage=draftStorage(previous);
+  const h=reopen(storage);
+  storage.setItem=()=>{throw Object.assign(new Error(),{name:'QuotaExceededError'})};
+  await importText(h,game(4).run('JSON.stringify(project)'));
+  assert.equal(h.run('keeperQuestions().length'),4);
+  assert.equal(storage.value,previous);
+  assert.match(h.run("$('#saveState').textContent"),/Черновик не сохранён/);
+  storage.getItem=()=>{throw new Error('Blocked')};
+  const blocked=harness(sources,storage);
+  assert.match(blocked.run("$('#saveState').textContent"),/недоступен/);
+});
+
+test('A late file read and a previous save timer cannot replace a newer import',async()=>{
+  const storage=draftStorage();
+  const h=harness(sources,storage);
+  h.run("project.meta.title='Правка';changed(false)");
+  let resolve;
+  const slow=importText(h,new Promise(done=>{resolve=done}));
+  await importText(h,game(3).run('JSON.stringify(project)'));
+  resolve(game(2).run('JSON.stringify(project)'));
+  await slow;h.flush();
+  assert.equal(storage.writes,1);
+  assert.equal(reopen(storage).run('keeperQuestions().length'),3);
 });

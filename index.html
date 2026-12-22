@@ -6,16 +6,16 @@
   <meta name="theme-color" content="#071b14">
   <title>Футбол — редактор учебной игры</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="base.css?v=2.13.0">
-  <link rel="stylesheet" href="styles.css?v=2.13.0">
-  <link rel="stylesheet" href="gameplay.css?v=2.13.0">
+  <link rel="stylesheet" href="base.css?v=2.13.1">
+  <link rel="stylesheet" href="styles.css?v=2.13.1">
+  <link rel="stylesheet" href="gameplay.css?v=2.13.1">
 </head>
 <body>
   <div id="app">
     <header class="topbar">
       <div class="brand"><span class="brand-ball">⚽</span><span><b>Футбол</b><small>редактор учебной игры</small></span></div>
       <label class="project-title"><span class="sr-only">Название проекта</span><input id="projectTitle" value="Мой футбольный урок" maxlength="80"></label>
-      <span id="saveState" class="save-state">Сохранено</span>
+      <span id="saveState" class="save-state" role="status">Новый проект</span>
       <input id="projectFile" type="file" accept="application/json,.json,.football-project.json" hidden>
     </header>
 
@@ -278,17 +278,28 @@
     <footer>Все права защищены и принадлежат Гальмиз Марии Александровне</footer>
   </div>
 
-  <dialog id="resumeDialog" class="resume-dialog"><h2>Продолжить работу?</h2><p>Найден сохранённый проект. Можно продолжить редактирование или начать заново.</p><div class="dialog-actions"><button id="resumeProject" class="accent">Продолжить редактирование</button><button id="resetProject">Сбросить проект</button></div></dialog>
+  <dialog id="resumeDialog" class="resume-dialog" aria-labelledby="resumeHeading">
+    <h2 id="resumeHeading">Продолжить работу?</h2>
+    <p>В этом браузере есть черновик <strong id="resumeTitle"></strong>.</p>
+    <p id="resumeError" role="alert"></p>
+    <div class="dialog-actions">
+      <button id="resumeProject" class="accent">Продолжить редактирование</button>
+      <button id="chooseProject">Загрузить из файла</button>
+      <button id="downloadDraft">Скачать черновик</button>
+      <button id="resetProject">Сбросить проект</button>
+    </div>
+    <input id="resumeFile" type="file" accept="application/json,.json,.football-project.json" hidden>
+  </dialog>
   <dialog id="exportDialog"><button class="dialog-close" aria-label="Закрыть">×</button><h2 id="dialogTitle">Код для Genially</h2><p id="dialogText"></p><textarea id="exportCode" rows="10" readonly></textarea><div class="dialog-actions"><button id="copyCode" class="accent">Скопировать код</button><button id="downloadLight">Скачать облегчённый HTML</button></div><p id="copyStatus" class="success-message" aria-live="polite"></p></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
-  <script src="assets/fonts.js?v=2.13.0"></script>
-  <script src="assets/export-runtime.js?v=2.13.0"></script>
-  <script src="i18n.js?v=2.13.0"></script>
-  <script src="core.js?v=2.13.0"></script>
-  <script src="keeper.js?v=2.13.0"></script>
-  <script src="game.js?v=2.13.0"></script>
-  <script src="editor.js?v=2.13.0"></script>
+  <script src="assets/fonts.js?v=2.13.1"></script>
+  <script src="assets/export-runtime.js?v=2.13.1"></script>
+  <script src="i18n.js?v=2.13.1"></script>
+  <script src="core.js?v=2.13.1"></script>
+  <script src="keeper.js?v=2.13.1"></script>
+  <script src="game.js?v=2.13.1"></script>
+  <script src="editor.js?v=2.13.1"></script>
 </body>
 </html>

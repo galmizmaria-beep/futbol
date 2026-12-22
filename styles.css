@@ -102,3 +102,10 @@
 .font-sample span{color:#246448}
 .global-task-style .field-row{grid-template-columns:repeat(2,minmax(0,1fr))}
 .keeper-task-item summary{overflow-wrap:anywhere}
+
+#saveState.save-error{color:#ffd49f;max-width:230px;font-weight:700}
+#resumeTitle{overflow-wrap:anywhere}
+#resumeError{color:#962a30;font-weight:600}
+#resumeError:empty{display:none}
+.resume-dialog #chooseProject,.resume-dialog #downloadDraft{color:#105f43;background:#edf8f2;border-color:#cfe3d8}
+@media(max-width:480px){.resume-dialog .dialog-actions{grid-template-columns:1fr}}
