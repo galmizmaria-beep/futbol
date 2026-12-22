@@ -1,0 +1,161 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+
+const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+const index=read('index.html');
+const sources=[...index.matchAll(/<script src="([^"?]+)\?v=/g)].map(m=>read(m[1]));
+function harness(scripts=sources){
+  const events=new Map(), elements=new Map(),timers=new Map();
+  let tick;
+  const element=()=>({
+    style:{setProperty(){}},dataset:{},classList:{add(){},toggle(){}},
+    closest(){return this},addEventListener(key,fn){this[key]=fn},insertAdjacentHTML(){},
+    append(){},getBoundingClientRect(){return {left:0,top:0,width:100,height:100}}
+  });
+  const doc={
+    body:element(),head:element(),createElement:element,querySelectorAll:()=>[],
+    querySelector(selector){
+      if(!elements.has(selector))elements.set(selector,element());
+      return elements.get(selector);
+    },
+    addEventListener(key,fn){events.set(key,fn)},removeEventListener(key){events.delete(key)}
+  };
+  const ctx=vm.createContext({
+    crypto,window:{},document:doc,localStorage:{getItem(){},setItem(){}},
+    requestAnimationFrame(){},clearInterval(){tick=null},setInterval(fn){tick=fn;return 1},
+    setTimeout(fn){const id=Symbol();timers.set(id,fn);return id},clearTimeout(id){timers.delete(id)}
+  });
+  const run=code=>vm.runInContext(code,ctx);
+  for(const script of scripts)run(script);
+  const flush=()=>{while(timers.size){const [id,fn]=timers.entries().next().value;timers.delete(id);fn()}};
+  function aim(x=50,y=40){
+    run("$('#keeperBall')._bound=0;bindAim()");
+    doc.querySelector('#keeperBall').onpointerdown({preventDefault(){},stopPropagation(){},pointerId:1,clientX:50,clientY:82});
+    events.get('pointerup')({pointerId:1,clientX:x,clientY:y});
+  }
+  function answer(ok=true){
+    assert.equal(run('G.task'),true);
+    run('G.selected=new Set([curQ().options['+(ok?0:1)+'].id]);checkTask();checkTask()');
+    flush();
+  }
+  return {run,flush,aim,answer,tick:()=>tick(),html:()=>doc.querySelector('#game').innerHTML};
+}
+function game(count,settings={}){
+  const h=harness();
+  h.run(`Object.assign(project,{mode:'keeper',soundEnabled:false,keeperGuaranteed:true},${JSON.stringify(settings)});
+    while(keeperQuestions().length<${count}){
+      const q=question();project.questions.push(q);project.keeperQuestionIds.push(q.id)
+    }
+    sync();G.editorTest=true;reset();start();`);
+  return h;
+}
+
+test('A goal does not finish a new series, and a miss does not cost a life',()=>{
+  const h=game(2);
+  h.aim();assert.match(h.html(),/Задание 1\/2/);h.answer();
+  assert.equal(h.run('G.ended'),false);
+  assert.match(h.html(),/Задания 1\/2/);assert.match(h.html(),/penalty-dot goal/);
+  h.aim(3,3);h.answer();
+  assert.equal(h.run('[G.result,G.points,G.completed,G.goals,G.lives].join()'),'win,200,2,1,3');
+  assert.match(h.html(),/2\/2 · 100%/);
+});
+test('Lives, one review per mistake, unique points and inclusive accuracy threshold',()=>{
+  const h=game(2,{keeperReview:true,keeperWin:'accuracy',keeperPercent:50});
+  h.aim();h.answer(false);h.aim();h.answer(false);
+  assert.match(h.html(),/Повтор ошибок 1\/2/);
+  h.aim();h.answer(true);h.aim();h.answer(false);
+  assert.equal(h.run('G.result'),'lose');assert.equal(h.run('G.lives'),0);
+  const b=game(2,{keeperWin:'accuracy',keeperPercent:50});
+  b.aim();b.answer(false);b.aim();b.answer();
+  assert.equal(b.run('G.result'),'win');
+  const c=game(2,{keeperReview:true,keeperWin:'accuracy',keeperPercent:80});
+  c.aim();c.answer(false);c.aim();c.answer();c.aim();c.answer();
+  assert.equal(c.run('[G.result,G.points,G.completed,G.lives].join()'),'win,200,2,2');
+  const d=game(1,{keeperReview:true,keeperWin:'accuracy',keeperPercent:80});
+  d.aim();d.answer(false);d.aim();d.answer(false);
+  assert.equal(d.run('[G.result,G.lives].join()'),'lose,1');
+});
+test('Goal mode cycles tasks without duplicate credit, first-goal mode ends early',()=>{
+  const h=game(1,{keeperWin:'goals',keeperGoals:3});
+  for(let n=0;n<3;n++){h.aim();h.answer()}
+  assert.equal(h.run('[G.result,G.goals,G.points,G.completed].join()'),'win,3,100,1');
+  const b=game(3,{keeperWin:'first'});b.aim();b.answer();
+  assert.equal(b.run('[G.result,G.completed].join()'),'win,1');
+  b.run('delete project.keeperWin;ensure()');assert.equal(b.run('project.keeperWin'),'first');
+});
+test('One retry on a save skips the question and does not award points twice',()=>{
+  const h=game(1,{keeperRetry:true,keeperGuaranteed:false});
+  h.run('Math.random=()=>0');h.aim();h.answer();
+  assert.match(h.html(),/Ещё удар без задания/);
+  h.aim();assert.equal(h.run('G.task'),false);h.flush();
+  assert.equal(h.run('[G.result,G.goals,G.points].join()'),'win,0,100');
+});
+test('Timeout after scoring is a loss, resets cancel pending shots',()=>{
+  const h=game(2);h.aim();h.answer();h.run('G.time=1');h.tick();
+  assert.equal(h.run('G.result'),'lose');
+  h.run('reset();start()');h.aim();h.run('G.selected.add(curQ().options[0].id);checkTask();continueTask();reset()');
+  h.flush();assert.equal(h.run('[G.running,G.goals,G.points].join()'),'false,0,0');
+});
+test('Shuffling preserves the selected questions and ignores field tasks',()=>{
+  const h=game(5,{keeperShuffle:true});
+  h.run('Math.random=()=>0;reset();start()');
+  assert.equal(h.run('G.series.ids[0]===project.keeperQuestionIds[1]'),true);
+  assert.equal(h.run('G.series.ids.slice().sort().join()===project.keeperQuestionIds.slice().sort().join()'),true);
+});
+test('Font options and exported HTML use local runtime and selected fonts only',()=>{
+  const h=game(2);
+  assert.equal(h.run("$('#answerFont').innerHTML.match(/<option /g).length"),20);
+  h.run("project.theme.questionFont=fontGroups['Для всех устройств'][0][1];project.theme.answerFont='Nunito, sans-serif';project.meta.title='Мяч </script>';sync()");
+  const html=h.run('exportHtml()');
+  assert.match(html,/Comic Sans MS/);assert.match(html,/Comic Relief/);
+  assert.match(html,/font-family: 'Nunito'/);assert.doesNotMatch(html,/font-family: 'Lobster'/);
+  assert.match(html,/U\+0400-045F/);assert.match(html,/SIL OPEN FONT LICENSE/);
+  const scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
+  assert.equal(scripts.length,2);
+  const out=harness(scripts);
+  out.aim();out.answer();out.aim();out.answer();
+  assert.equal(out.run('G.result'),'win');
+  assert.equal(out.run('project.meta.title'),'Мяч </script>');
+});
+test('Field mode pass still awards points',()=>{
+  const h=harness();
+  h.run("G.editorTest=true;project.soundEnabled=false;reset();openTask({type:'pass',to:'partner',questionId:fieldQuestions()[0].id})");
+  h.answer();assert.equal(h.run('[G.active,G.completed,G.points].join()'),'partner,1,100');
+});
+test('Settings toggle dependent controls and undo restores the target',()=>{
+  const h=game(2);
+  h.run(`function configure(id,value,type='select-one'){
+    $('#penaltySettings').change({target:{id,type,value,checked:value}});
+  }
+  configure('keeperWin','goals');configure('keeperGoals','5');`);
+  assert.equal(h.run("$('#keeperGoals').hidden"),false);
+  assert.equal(h.run("$('#keeperPercent').hidden"),true);
+  assert.equal(h.run('goalTarget()'),5);
+  h.run('restore(hi-1)');
+  assert.equal(h.run('goalTarget()'),3);
+  assert.equal(h.run("$('#keeperRetry').disabled"),true);
+  h.run("configure('keeperGuaranteed',false,'checkbox');configure('keeperRetry',true,'checkbox')");
+  assert.equal(h.run("$('#keeperRetry').disabled"),false);
+  assert.equal(h.run('project.keeperRetry'),true);
+});
+test('All five task formats can be completed in the same series',()=>{
+  const h=game(5);
+  for(const type of ['multiple','single','text','oral','order']){
+    h.run(`keeperQuestions()[G.series.index].type='${type}'`);
+    h.aim();
+    h.run(`G.selected.add(curQ().options[0].id);$('#runtimeTextAnswer').value='ответ';
+      G.order=curQ().options.map(o=>o.id);checkTask();`);
+    h.flush();
+  }
+  assert.equal(h.run('[G.result,G.points,G.completed,G.lives].join()'),'win,500,5,3');
+});
+test('All editor languages have the penalty labels and all bundled families include Cyrillic',()=>{
+  const h=harness();
+  for(const locale of [...index.matchAll(/<option value="([a-z]{2})">/g)].map(m=>m[1])){
+    assert.equal(h.run(`['tasks','accuracy','review','retry','miss'].every(k=>!!I18N['${locale}']?.[k])`),true,locale);
+  }
+  assert.equal(h.run("Object.values(window.FOOTBALL_FONTS).every(css=>css.includes('U+0400-045F')&&css.includes('data:font/woff2;base64,d09GMg'))"),true);
+});

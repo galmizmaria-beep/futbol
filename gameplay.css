@@ -398,3 +398,47 @@
 }
 
 .answer-review{flex:1;min-width:0}.answer-explanation summary{cursor:pointer;font-weight:800}.answer-explanation p{white-space:pre-wrap;overflow-wrap:anywhere}.task-actions:has(.answer-review){align-items:flex-start;flex-wrap:wrap}
+
+/* Penalty progress stays outside the goal surface so aiming and hit testing share coordinates. */
+.mode-keeper{display:flex;flex-direction:column;container-type:inline-size}
+.mode-keeper .game-top{height:auto;min-height:54px;flex-shrink:0;padding:8px 14px}
+.mode-keeper .game-logo{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mode-keeper .game-content{flex:1;min-height:0;height:auto}
+.mode-keeper .hud{flex-shrink:0;gap:6px;flex-wrap:wrap}
+.mode-keeper .hud-pill{padding:5px 9px}
+.series-strip,.penalty-dots,.penalty-dot{display:flex;align-items:center;justify-content:center}
+.series-strip{
+  min-height:36px;padding:6px 12px;gap:6px 16px;flex-wrap:wrap;
+  background:#06251c;color:#eefbf4;font-size:12px;
+  border-bottom:1px solid #ffffff20;
+}
+.penalty-dots{gap:5px}
+.penalty-dot{
+  width:16px;height:16px;border-radius:50%;background:#ffffff16;
+  border:1px solid #ffffff4f;color:#052018;font:900 12px/1 system-ui;
+}
+.penalty-dot[aria-current]{outline:2px solid #f6fff9;outline-offset:1px}
+.penalty-dot.goal{background:#75ea9d}
+.penalty-dot.saved{background:#ffd863}
+.penalty-dot.wrong{background:#ff858a}
+.penalty-dot.miss{background:#95cdff}
+.mode-keeper .keeper-hint{bottom:4px;width:max-content;text-align:center;padding:5px 10px;pointer-events:none}
+.mode-keeper .keeper-hint button{margin:0 0 0 6px;pointer-events:auto}
+.mode-keeper .keeper-live .keeper-hint button{display:none}
+.mode-keeper .keeper-ball{user-select:none;-webkit-user-select:none}
+.mode-keeper .result-screen{overflow:auto;align-items:safe center;padding:12px}
+.mode-keeper .result-card{padding:16px}
+.sort-item>span,.oral-answer{font-family:var(--afont);font-size:var(--asize)}
+.task-card h2,.answer-btn,.sort-item>span{overflow-wrap:anywhere}
+@container (max-width:680px){
+  .mode-keeper .game-logo,.mode-keeper .game-spacer{display:none}
+  .mode-keeper .game-top{justify-content:center;min-height:40px;padding:4px}
+  .mode-keeper .hud{max-width:100%;justify-content:center;gap:3px;font-size:11px}
+  .mode-keeper .hud-pill{padding:4px 6px}
+  .series-strip{font-size:11px;gap:5px 10px}
+  .penalty-dots{gap:4px}
+  .penalty-dot{width:13px;height:13px;font-size:10px}
+  .mode-keeper .task-overlay{padding:8px}
+  .mode-keeper .task-card{width:100%;max-height:100%;padding:14px}
+  .mode-keeper .keeper-hint{font-size:10px}
+}

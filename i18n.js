@@ -20,3 +20,29 @@ window.FOOTBALL_I18N = {
     ro:{start:'Începe jocul',fieldMode:'Teren',keeperMode:'Portar',lives:'Vieți',time:'Timp',points:'Puncte',goals:'Goluri',passHint:'Apasă pe un jucător pentru pasă. Trage pătratul verde pentru a-l muta.',aimHint:'Trage de la minge spre poartă și eliberează pentru șut.',question:'Întrebare',submit:'Verifică',ready:'Gata',correct:'Corect!',incorrect:'Greșit',noQuestions:'Adaugă cel puțin o întrebare.',win:'Meci încheiat!',lose:'Joc terminat',again:'Joacă din nou',typeAnswer:'Scrie răspunsul…',oral:'Răspunde oral și apasă „Gata”.',order:'Pune elementele în ordinea corectă.',goal:'GOL!',saved:'APĂRAT!',timeout:'Timpul a expirat',chooseTarget:'Alege un coechipier',continue:'Continuă'},
     el:{start:'Έναρξη παιχνιδιού',fieldMode:'Γήπεδο',keeperMode:'Τερματοφύλακας',lives:'Ζωές',time:'Χρόνος',points:'Πόντοι',goals:'Γκολ',passHint:'Πατήστε έναν παίκτη για πάσα. Σύρετε το πράσινο τετράγωνο για μετακίνηση.',aimHint:'Σύρετε από την μπάλα προς το τέρμα και αφήστε για σουτ.',question:'Ερώτηση',submit:'Έλεγχος',ready:'Έτοιμο',correct:'Σωστό!',incorrect:'Λάθος',noQuestions:'Προσθέστε τουλάχιστον μία ερώτηση.',win:'Ο αγώνας ολοκληρώθηκε!',lose:'Τέλος παιχνιδιού',again:'Παίξτε ξανά',typeAnswer:'Γράψτε την απάντηση…',oral:'Απαντήστε προφορικά και πατήστε «Έτοιμο».',order:'Βάλτε τα στοιχεία στη σωστή σειρά.',goal:'ΓΚΟΛ!',saved:'ΑΠΟΚΡΟΥΣΗ!',timeout:'Τέλος χρόνου',chooseTarget:'Επιλέξτε συμπαίκτη',continue:'Συνέχεια'}
   };
+
+for(const [locale,labels] of Object.entries({
+  ru:['Задания','Верно','Повтор ошибок','Ещё удар без задания','МИМО'],
+  en:['Tasks','Correct','Review','Shoot again without a question','MISS'],
+  es:['Preguntas','Aciertos','Repaso','Repite el tiro sin pregunta','FUERA'],
+  de:['Aufgaben','Richtig','Wiederholung','Noch ein Schuss ohne Frage','DANEBEN'],
+  fr:['Questions','Réussite','Révision','Retirez sans question','RATÉ'],
+  it:['Domande','Corrette','Ripasso','Tira di nuovo senza domanda','FUORI'],
+  pt:['Perguntas','Acertos','Revisão','Chute de novo sem pergunta','FORA'],
+  pl:['Zadania','Poprawne','Powtórka','Strzel ponownie bez pytania','PUDŁO'],
+  uk:['Завдання','Правильно','Повторення','Ще один удар без завдання','ПОВЗ'],
+  kk:['Тапсырмалар','Дұрыс','Қайталау','Сұрақсыз тағы бір соққы','МҮЛТ'],
+  tr:['Sorular','Doğru','Tekrar','Sorusuz tekrar vur','DIŞARI'],
+  ar:['المهام','الصواب','مراجعة','سدد مجددا دون سؤال','خارج المرمى'],
+  zh:['任务','正确','复习','无需答题，再射一次','射偏'],
+  ja:['問題','正解','復習','問題なしでもう一度シュート','ミス'],
+  ko:['과제','정답','복습','문제 없이 다시 슛','실패'],
+  nl:['Vragen','Goed','Herhaling','Schiet opnieuw zonder vraag','MIS'],
+  sv:['Frågor','Rätt','Repetition','Skjut igen utan fråga','MISS'],
+  cs:['Úkoly','Správně','Opakování','Další střela bez otázky','VEDLE'],
+  ro:['Întrebări','Corecte','Recapitulare','Șutează din nou fără întrebare','RATAT'],
+  el:['Ερωτήσεις','Σωστά','Επανάληψη','Νέο σουτ χωρίς ερώτηση','ΑΟΥΤ']
+})){
+  const [tasks,accuracy,review,retry,miss]=labels;
+  Object.assign(window.FOOTBALL_I18N[locale],{tasks,accuracy,review,retry,miss});
+}
