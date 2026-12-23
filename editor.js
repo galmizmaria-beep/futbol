@@ -36,7 +36,8 @@ function studentModeProject(data){
   const questions=(active.questions||[]).filter(q=>ids.has(q.id));
   // Retain hidden artwork in the teacher's JSON only.
   active.resultScreens={...active.resultScreens};
-  for(const kind of ['win','lose']){
+  if(!active.timerEnabled)delete active.resultScreens.timeout;
+  for(const kind of RESULT_KINDS){
     const cfg=active.resultScreens[kind];
     if(cfg?.scene&&resultBackdrop(cfg)!=='custom')active.resultScreens[kind]={...cfg,scene:''};
   }
@@ -395,6 +396,12 @@ function inlineTaskInput(e){
   else if(x.classList.contains('inline-correct')){if(q.type==='single')q.options.forEach((o,i)=>o.correct=i===+x.dataset.i);else q.options[+x.dataset.i].correct=x.checked}
   changed(false);renderGame()
 }
+function previewResult(kind){
+  if(kind==='timeout'&&!project.timerEnabled)return;
+  reset(false);
+  if(kind==='timeout')G.time=0;
+  finish(kind);
+}
 function bindEditor(){if(PLAY_ONLY)return;bindVisualControls();bindCatchEditor();
   $('#penaltySettings').addEventListener('change',e=>{
     const control=e.target;
@@ -406,19 +413,19 @@ function bindEditor(){if(PLAY_ONLY)return;bindVisualControls();bindCatchEditor()
   });
   $$('.editor-tabs button').forEach(b=>b.onclick=()=>{$$('.editor-tabs button').forEach(x=>x.classList.toggle('active',x===b));$$('.tab-panel').forEach(p=>p.classList.toggle('active',p.dataset.panel===b.dataset.tab))});
   $$('[data-mode-choice]').forEach(b=>b.onclick=()=>switchProjectMode(b.dataset.modeChoice));
-  const controlIds=['projectTitle','localeSelect','livesInput','timerInput','timerEnabled','soundEnabled','reducedMotion','publicUrl','fieldScoring','fieldAnimation','fieldKeeperAnimation','keeperDifficulty','accentColor','gameUiColor','cardColor','textColor','buttonColor','questionSize','answerSize','cardOpacity','mathPreviewEnabled','questionFont','answerFont','inputBg','glowSelect','winTitle','winCardColor','winBgColor','winTextColor','winGlow','loseTitle','loseCardColor','loseBgColor','loseTextColor','loseGlow','fieldMarkX','fieldMarkY','fieldMarkW','fieldMarkH','goalX','goalY','goalW','goalH','goalHitX','goalHitY','goalHitW','goalHitH','keeperX','keeperY','keeperSize','ballX','ballY','ballSize'];
-  controlIds.forEach(id=>{const el=$('#'+id);if(el)el.addEventListener(['localeSelect','timerEnabled','soundEnabled','reducedMotion','fieldScoring','fieldAnimation','fieldKeeperAnimation','keeperDifficulty','mathPreviewEnabled','winGlow','loseGlow'].includes(id)?'change':'input',readControls)});
+  const controlIds=['projectTitle','localeSelect','livesInput','timerInput','timerEnabled','soundEnabled','reducedMotion','publicUrl','fieldScoring','fieldAnimation','fieldKeeperAnimation','keeperDifficulty','accentColor','gameUiColor','cardColor','textColor','buttonColor','questionSize','answerSize','cardOpacity','mathPreviewEnabled','questionFont','answerFont','inputBg','glowSelect','fieldMarkX','fieldMarkY','fieldMarkW','fieldMarkH','goalX','goalY','goalW','goalH','goalHitX','goalHitY','goalHitW','goalHitH','keeperX','keeperY','keeperSize','ballX','ballY','ballSize'];
+  controlIds.forEach(id=>{const el=$('#'+id);if(el)el.addEventListener(['localeSelect','timerEnabled','soundEnabled','reducedMotion','fieldScoring','fieldAnimation','fieldKeeperAnimation','keeperDifficulty','mathPreviewEnabled'].includes(id)?'change':'input',readControls)});
   const resetFieldSequence=()=>{G.active=fieldStartPlayer();G.task=false;G.pending=null;G.previewQuestionId=null;renderGame();changed(false)};const passMode=$('#fieldPassMode');if(passMode)passMode.onchange=()=>{project.fieldPassMode=passMode.value;resetFieldSequence()};const keeperSide=$('#fieldKeeperSide');if(keeperSide)keeperSide.onchange=()=>{project.fieldKeeperSide=keeperSide.value;const right=keeperSide.value==='right';project.media.teamKeeperX=right?94:6;
     if((project.media.fieldKeeperX>50)===right)project.media.fieldKeeperX=100-project.media.fieldKeeperX;
     resetFieldSequence()};
   [['fieldBackgroundFile','fieldBackground'],['teamKeeperFile','teamKeeper'],['fieldKeeperFile','fieldKeeper'],['keeperBackgroundFile','keeperBackground'],['keeperFile','keeper'],['goalFile','goal']].forEach(([id,k])=>$('#'+id).onchange=async e=>{const loaded=await mediaInput(e.target,k);if(loaded&&k==='teamKeeper'&&project.mode==='field'&&project.fieldPassMode==='ordered')resetFieldSequence()});
   $('#goalBackdrop').onchange=e=>{project.media.goalBackdrop=e.target.checked;sync();changed()};
   const resultAssetInput=async(inp,kind)=>{const req=beginMedia(inp,'result:'+kind);if(!req)return;try{const data=await toData(req.file);if(!mediaCurrent(req))return;project.resultScreens[kind].asset=data;mediaPreviews();changed(false);renderGame();await flushDraft()}catch(e){if(mediaCurrent(req))toast(e.message||'Не удалось загрузить изображение')}finally{finishMedia(req)}};
-  $('#winAssetFile').onchange=e=>resultAssetInput(e.target,'win');
-  $('#loseAssetFile').onchange=e=>resultAssetInput(e.target,'lose');
-  const previewResult=kind=>{reset(false);G.running=false;G.ended=true;G.result=kind;G.task=false;stopTimer();renderGame()};
-  $('#previewWinScreen').onclick=()=>previewResult('win');
-  $('#previewLoseScreen').onclick=()=>previewResult('lose');
+  for(const kind of RESULT_KINDS){
+    $('#'+kind+'AssetFile').onchange=e=>resultAssetInput(e.target,kind);
+    const previewId='#preview'+kind[0].toUpperCase()+kind.slice(1)+'Screen';
+    $(previewId).onclick=()=>previewResult(kind);
+  }
   const fitGoalHit=$('#fitGoalHitArea');if(fitGoalHit)fitGoalHit.onclick=()=>{
     const m=project.media;
     Object.assign(m,m.goalBackdrop

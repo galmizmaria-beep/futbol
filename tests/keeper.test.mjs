@@ -95,9 +95,10 @@ test('One retry on a save skips the question and does not award points twice',()
   h.aim();assert.equal(h.run('G.task'),false);h.flush();
   assert.equal(h.run('[G.result,G.goals,G.points].join()'),'win,0,100');
 });
-test('Timeout after scoring is a loss, resets cancel pending shots',()=>{
+test('Timeout after scoring shows a distinct result, resets cancel pending shots',()=>{
   const h=game(2);h.aim();h.answer();h.run('G.time=1');h.tick();
-  assert.equal(h.run('G.result'),'lose');
+  assert.equal(h.run('G.result'),'timeout');
+  assert.match(h.html(),/Время закончилось/);
   h.run('reset();start()');h.aim();h.run('G.selected.add(curQ().options[0].id);checkTask();continueTask();reset()');
   h.flush();assert.equal(h.run('[G.running,G.goals,G.points].join()'),'false,0,0');
 });
@@ -675,5 +676,87 @@ test('Global Comic font embeds only its fallback in both export variants and per
       assert.match(g.html(),/visual-result-buttons/);
       assert.equal(g.run("$('#game').style.fontFamily"),font);
     }
+  }
+});
+
+test('Result headings have independent sizes and preserve the original look on import',()=>{
+  const h=harness();
+  h.run("const old=defaults();delete old.resultScreens.timeout;old.resultScreens.win.scale=125;old.resultScreens.lose.scale=80;openProject(old)");
+  assert.equal(h.run('project.resultScreens.win.titleSize'),53);
+  assert.equal(h.run('project.resultScreens.lose.titleSize'),34);
+  assert.equal(h.run('project.resultScreens.timeout.titleSize'),42);
+  for(const [kind,size] of [['win',27],['lose',59],['timeout',71]]){
+    setVisual(h,kind+'TitleSize',String(size));
+    assert.equal(h.run('G.result'),kind);
+    setVisual(h,kind+'VisualScale','65');
+    h.run("$('#preview"+kind[0].toUpperCase()+kind.slice(1)+"Screen').onclick()");
+    assert.ok(h.html().includes('--resultTitleSize:'+size+'px'));
+    assert.equal(h.run("$('#"+kind+"TitleSizeOut').value"),size+' px');
+  }
+  assert.equal(h.run("RESULT_KINDS.map(k=>project.resultScreens[k].titleSize).join()"),'27,59,71');
+  assert.match(read('gameplay.css'),/font-size:var\(--resultTitleSize,42px\)/);
+});
+
+test('Clock expiry ends active play in all three modes; replay resets the timer and normal loss stays separate',()=>{
+  for(const mode of ['field','keeper','catch']){
+    const h=harness();
+    h.run("switchProjectMode('"+mode+"');project.timerSeconds=15;project.soundEnabled=false;project.catchAssist=true;G.editorTest=true;reset()");
+    if(mode==='catch'){h.run('launchCatch()');h.flush()}
+    else if(mode==='keeper'){h.run('start()');h.aim()}
+    else h.run("openTask({type:'pass',to:project.players[0].id,questionId:fieldQuestions()[0].id})");
+    assert.ok(h.run('G.task'));
+    h.run('G.time=1');h.tick();h.flush();
+    assert.equal(h.run("[G.result,G.ended,G.task,G.time,G.running].join()"),'timeout,true,false,0,false');
+    assert.match(h.html(),/<h1>Время закончилось<\/h1>/);
+    assert.match(h.html(),/0:00/);
+    h.run("gameClick({target:{closest:()=>({dataset:{act:'restart'}})}})");
+    assert.ok(h.run("G.time===15&&!G.ended&&!G.result"));
+    h.run('start();G.lives=1;lose()');
+    assert.equal(h.run('G.result'),'lose');
+    assert.match(h.html(),/<h1>Поражение<\/h1>/);
+  }
+});
+
+test('Disabling the clock hides the timeout editor, preserves changes and omits unused timeout media from the game',()=>{
+  const h=harness();
+  setVisual(h,'timeoutTitle','Конец раунда');
+  h.run("project.resultScreens.timeout.asset='data:image/png;base64,ONLY_TIMEOUT';$('#previewTimeoutScreen').onclick()");
+  assert.match(h.html(),/Конец раунда/);
+  h.run("$('#timerEnabled').checked=false;$('#timerEnabled').listeners.change()");
+  assert.ok(h.run("$('#timeoutSettings').hidden&&!G.ended"));
+  h.run("$('#previewTimeoutScreen').onclick();G.editorTest=true;reset();start()");
+  assert.ok(h.run('!G.ended&&!G.timer'));
+  assert.doesNotMatch(h.run('exportHtml()'),/ONLY_TIMEOUT/);
+  h.run("$('#timerEnabled').checked=true;$('#timerEnabled').listeners.change()");
+  assert.ok(h.run("!$('#timeoutSettings').hidden"));
+  assert.equal(h.run("$('#timeoutTitle').value"),'Конец раунда');
+  h.run('G.time=1');h.tick();
+  assert.match(h.html(),/ONLY_TIMEOUT/);
+});
+
+test('Timeout art, style, text, controls and preview survive draft resume and both exports',async()=>{
+  const storage=draftStorage(),h=harness(sources,storage);
+  h.run("switchProjectMode('keeper');project.titleScreen.enabled=true;FootballImages.optimize=async file=>({originalBytes:1,bytes:1,data:'data:image/gif;base64,'+file.name})");
+  for(const [key,value] of Object.entries({Title:'Финальный свисток',TitleSize:'51',VisualScale:'105',VisualBackdrop:'custom',CardColor:'#125634',TextColor:'#ffeedd',Glow:'strong',VisualPosition:'right',VisualSize:'321',VisualHeight:'180',VisualReplay:'Новый матч'})){
+    setVisual(h,'timeout'+key,value);
+  }
+  for(const key of ['Scene','Asset']){
+    await h.run("$('#timeout"+key+"File').onchange({target:{value:'',files:[{name:'TIMER_"+key+"'}]}})");
+  }
+  h.run('flushDraft()');
+  const g=reopen(storage);
+  g.run("$('#previewTimeoutScreen').onclick()");
+  assert.equal(g.run('G.time'),0);
+  assert.ok(g.run("$('#timeoutScenePreview').style.backgroundImage.includes('TIMER_Scene')"));
+  assert.ok(g.run("$('#timeoutAssetPreview').style.backgroundImage.includes('TIMER_Asset')"));
+  for(const method of ['exportHtml()','exportHtml(FootballExport.lightProject(project))']){
+    const html=g.run(method);
+    const out=harness([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]));
+    out.run('start();G.time=1');out.tick();
+    for(const text of ['Финальный свисток','TIMER_Asset','TIMER_Scene','--resultTitleSize:51px','--resultCard:#125634','--resultText:#ffeedd','--resultScale:1.05','--resultAssetSize:321px','--resultAssetHeight:180px','--resultAssetMR:0','Новый матч','visual-home-result']){
+      assert.ok(out.html().includes(text),text);
+    }
+    out.run("finish('win')");
+    assert.doesNotMatch(out.html(),/TIMER_Scene|Финальный свисток/);
   }
 });

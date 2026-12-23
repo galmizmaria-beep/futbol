@@ -336,7 +336,7 @@
 .result-card h1{
   margin:calc(10px * var(--resultScale,1)) 0 calc(16px * var(--resultScale,1));
   color:var(--resultText,#fff);
-  font-size:calc(42px * var(--resultScale,1));
+  font-size:var(--resultTitleSize,42px);
   overflow-wrap:anywhere;
 }
 .result-asset{

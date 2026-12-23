@@ -4,10 +4,12 @@ const visualTitleDefaults={enabled:false,cover:'',title:'',playAsset:'',playText
 const visualFinalDefaults={assetSize:280,assetHeight:260,assetPosition:'center',scene:'',replayText:'',home:true};
 function normalizeVisualSettings(){
   project.titleScreen={...visualTitleDefaults,...project.titleScreen};
-  for(const kind of ['win','lose']){
+  for(const kind of RESULT_KINDS){
     const cfg=project.resultScreens[kind];
     Object.assign(cfg,{...visualFinalDefaults,...cfg});
     cfg.scale=clamp(Math.round((+cfg.scale||100)/5)*5,60,140);
+    // Match the former scaled heading on import, then size it independently.
+    cfg.titleSize=clamp(Math.round(+cfg.titleSize||42*cfg.scale/100),16,96);
     cfg.assetSize=clamp(+cfg.assetSize||280,90,760);
     cfg.assetHeight=clamp(+cfg.assetHeight||260,80,600);
     if(!['left','center','right'].includes(cfg.assetPosition))cfg.assetPosition='center';
@@ -26,7 +28,7 @@ function visualTitleMarkup(){
   return `<section class="visual-title"><div class="visual-title-backdrop">${cover?`<img src="${cover}" alt="">`:''}</div><div class="visual-title-card"><h1>${visualText(cfg.title||project.meta.title||'Футбол')}</h1>${cfg.story?`<p class="visual-title-story">${visualText(cfg.story)}</p>`:''}${cfg.rules?`<details class="visual-title-rules"><summary>${tr('rules')}</summary><p>${visualText(cfg.rules)}</p></details>`:''}<button class="game-button visual-play ${button?'visual-play-image':''}" data-act="visual-play" aria-label="${visualText(cfg.playText||tr('start'))}">${button?`<img src="${button}" alt="${visualText(cfg.playText||tr('start'))}">`:visualText(cfg.playText||tr('start'))}</button></div></section>`
 }
 function visualHomeMarkup(){return project.titleScreen?.enabled&&project.titleScreen.home&&!editorMode()?'<button type="button" class="visual-home" data-act="visual-home" aria-label="'+esc(tr('home'))+'" title="'+esc(tr('home'))+'">⌂</button>':''}
-function resultVisualStyle(cfg){return `--resultScale:${cfg.scale/100};--resultAssetSize:${clamp(+cfg.assetSize||280,90,760)}px;--resultAssetHeight:${clamp(+cfg.assetHeight||260,80,600)}px;--resultAssetML:${cfg.assetPosition==='left'?'0':'auto'};--resultAssetMR:${cfg.assetPosition==='right'?'0':'auto'};`}
+function resultVisualStyle(cfg){return `--resultScale:${cfg.scale/100};--resultTitleSize:${cfg.titleSize}px;--resultAssetSize:${clamp(+cfg.assetSize||280,90,760)}px;--resultAssetHeight:${clamp(+cfg.assetHeight||260,80,600)}px;--resultAssetML:${cfg.assetPosition==='left'?'0':'auto'};--resultAssetMR:${cfg.assetPosition==='right'?'0':'auto'};`}
 function resultBackdrop(cfg){
   if(['game','solid','custom'].includes(cfg.backdrop))return cfg.backdrop;
   // Preserve backgrounds explicitly uploaded for older result screens.
@@ -71,13 +73,19 @@ function visualAction(e){
 const visualControlMap=[
  ['titleEnabled','titleScreen','enabled','check'],['titleText','titleScreen','title'],['titlePlayText','titleScreen','playText'],['titleRules','titleScreen','rules'],['titleStory','titleScreen','story'],['titleHome','titleScreen','home','check'],
  ['buttonTextColor','theme','buttonText'],['visualSubmitSize','theme','submitSize','num'],['visualHudSize','theme','hudSize','num'],['geometryResponsive','media','geometryResponsive','check'],
- ...['win','lose'].flatMap(kind=>[['Scale','scale','num'],['Backdrop','backdrop'],['Size','assetSize','num'],['Height','assetHeight','num'],['Position','assetPosition'],['Replay','replayText'],['Home','home','check']].map(([suffix,key,type])=>[kind+'Visual'+suffix,kind,key,type]))
+ ...RESULT_KINDS.flatMap(kind=>[
+   ['Title','title'],['CardColor','cardColor'],['BgColor','background'],['TextColor','textColor'],['Glow','glow'],
+   ['TitleSize','titleSize','num'],['VisualScale','scale','num'],['VisualBackdrop','backdrop'],
+   ['VisualSize','assetSize','num'],['VisualHeight','assetHeight','num'],['VisualPosition','assetPosition'],
+   ['VisualReplay','replayText'],['VisualHome','home','check']
+ ].map(([suffix,key,type])=>[kind+suffix,kind,key,type]))
 ];
-function visualScope(scope){return ['win','lose'].includes(scope)?project.resultScreens[scope]:project[scope]}
+function visualScope(scope){return RESULT_KINDS.includes(scope)?project.resultScreens[scope]:project[scope]}
 function syncResultControls(kind){
   const cfg=project.resultScreens[kind],mode=resultBackdrop(cfg);
   $('#'+kind+'VisualBackdrop').value=mode;
   $('#'+kind+'ScaleOut').value=cfg.scale+'%';
+  $('#'+kind+'TitleSizeOut').value=cfg.titleSize+' px';
   $('#'+kind+'SolidSettings').hidden=mode!=='solid';
   $('#'+kind+'SceneSettings').hidden=mode!=='custom';
   $('#'+kind+'SceneClear').hidden=!cfg.scene;
@@ -93,7 +101,9 @@ function syncVisualControls(){
     if(type==='check')el.checked=!!v;
     else if(key!=='backdrop')el.value=v??(key==='buttonText'?'#0b2419':'');
   }
-  for(const kind of ['win','lose'])syncResultControls(kind);
+  $('#timeoutSettings').hidden=!project.timerEnabled;
+  $('#timeoutTitle').placeholder=tr('timeout');
+  for(const kind of RESULT_KINDS)syncResultControls(kind);
 }
 function bindVisualControls(){
   $('#resetButtonText').onclick=()=>{
@@ -103,12 +113,20 @@ function bindVisualControls(){
     visualScope(scope)[key]=type==='check'?el.checked:type==='num'?+el.value:el.value;
     if(id==='titleEnabled'&&!el.checked){G.previewTitle=false;G.titleActive=false}
     normalizeVisualSettings();
+    if(key==='titleSize'){
+      $('#'+scope+'TitleSizeOut').value=visualScope(scope).titleSize+' px';
+      if(editorMode()&&(!G.ended||G.result!==scope)){
+        previewResult(scope);
+        changed(false);
+        return;
+      }
+    }
     if(key==='scale')$('#'+scope+'ScaleOut').value=visualScope(scope).scale+'%';
     if(key==='backdrop')syncResultControls(scope);
-    if(key==='buttonText'||key==='playText'||key==='title')previewFonts();
+    if(key==='buttonText'||scope==='titleScreen'&&['playText','title'].includes(key))previewFonts();
     changed()
   })}
-  for(const [input,scope,key,clear] of [['titleCoverFile','titleScreen','cover','titleCoverClear'],['titlePlayFile','titleScreen','playAsset','titlePlayClear'],['winSceneFile','win','scene','winSceneClear'],['loseSceneFile','lose','scene','loseSceneClear']]){
+  for(const [input,scope,key,clear] of [['titleCoverFile','titleScreen','cover','titleCoverClear'],['titlePlayFile','titleScreen','playAsset','titlePlayClear'],...RESULT_KINDS.map(kind=>[kind+'SceneFile',kind,'scene',kind+'SceneClear'])]){
     const f=$('#'+input);if(!f)continue;
     f.onchange=async e=>{const req=beginMedia(e.target,'visual:'+input);if(!req)return;try{const data=await toData(req.file);if(!mediaCurrent(req))return;visualScope(scope)[key]=data;
       if(key==='scene')syncResultControls(scope);
