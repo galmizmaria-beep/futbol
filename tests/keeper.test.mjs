@@ -564,3 +564,69 @@ test('All 20 locales include oral, review, navigation and catch labels in studen
   const g=harness(scripts);
   assert.match(g.html(),/Lleva los guantes/);assert.doesNotMatch(g.html(),/Move the gloves/);
 });
+
+function setVisual(h,id,value){
+  const el=h.run("$('#"+id+"')");
+  el.value=value;
+  (el.listeners.change||el.listeners.input)();
+}
+
+test('Both finals follow the active pitch, including fullscreen goals and custom catch scenery',()=>{
+  const h=harness();
+  for(const [mode,key,goal] of [['field','fieldBackground',false],['keeper','keeperBackground',false],['keeper','goal',true],['catch','catchBackground',false]]){
+    h.run("switchProjectMode('"+mode+"');project.media.goalBackdrop="+goal+";project.media."+key+"='data:image/png;base64,"+key+"';sync()");
+    for(const result of ['win','lose']){
+      h.run("finish('"+result+"')");
+      assert.ok(h.html().includes('class="result-scene" src="data:image/png;base64,'+key+'"'));
+    }
+  }
+});
+
+test('Existing custom artwork survives switching between a solid colour and the game scene',()=>{
+  const h=harness();
+  h.run("const old=defaults();old.resultScreens.win.scene='data:image/gif;base64,OLD_ART';openProject(old);$('#previewWinScreen').onclick()");
+  assert.equal(h.run("$('#winVisualBackdrop').value"),'custom');
+  assert.match(h.html(),/result-scene" src="data:image\/gif;base64,OLD_ART/);
+  setVisual(h,'winVisualBackdrop','solid');
+  setVisual(h,'winBgColor','#a1b2c3');
+  assert.equal(h.run("$('#winSolidSettings').hidden"),false);
+  assert.match(h.html(),/--resultBg:#a1b2c3/);
+  assert.doesNotMatch(h.html(),/class="result-scene"/);
+  assert.doesNotMatch(h.run('exportHtml()'),/OLD_ART/);
+  setVisual(h,'winVisualBackdrop','custom');
+  assert.match(h.html(),/OLD_ART/);
+  h.run("$('#winSceneClear').onclick()");
+  assert.equal(h.run("$('#winVisualBackdrop').value"),'game');
+  assert.match(h.html(),/class="result-scene"[^>]+field-user\.png/);
+});
+
+test('Final sizes, backdrop choices and button text survive resume, undo and both export variants',()=>{
+  const storage=draftStorage(),h=harness(sources,storage);
+  h.run("switchProjectMode('keeper');project.media.keeperBackground='data:image/png;base64,MATCH';$('#previewWinScreen').onclick()");
+  setVisual(h,'winVisualScale','65');
+  setVisual(h,'loseVisualScale','140');
+  setVisual(h,'loseVisualBackdrop','solid');
+  setVisual(h,'loseBgColor','#0a1122');
+  setVisual(h,'buttonTextColor','#1a2b3c');
+  assert.match(h.html(),/--resultScale:0\.65;/);
+  h.run("$('#resetButtonText').onclick()");
+  assert.equal(h.run('project.theme.buttonText'),undefined);
+  h.run("$('#undoBtn').onclick();flushDraft()");
+  const resumed=reopen(storage);
+  assert.equal(resumed.run("$('#winScaleOut').value"),'65%');
+  assert.equal(resumed.run("$('#loseScaleOut').value"),'140%');
+  assert.equal(resumed.run("$('#buttonTextColor').value"),'#1a2b3c');
+  for(const method of ['exportHtml()','exportHtml(FootballExport.lightProject(project))']){
+    const html=resumed.run(method);
+    const game=harness([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]));
+    game.run("const css={};$('#game').style.setProperty=(k,v)=>css[k]=v;finish('lose')");
+    assert.equal(game.run("css['--buttonText']"),'#1a2b3c');
+    assert.match(html,/custom-button-text :is\(\.game-button,\.answer-btn,\.sort-item button,\.visual-home/);
+    assert.match(game.html(),/--resultScale:1\.4;/);
+    assert.match(game.html(),/--resultBg:#0a1122/);
+    assert.doesNotMatch(game.html(),/class="result-scene"/);
+    game.run("finish('win')");
+    assert.match(game.html(),/--resultScale:0\.65;/);
+    assert.match(game.html(),/result-scene" src="data:image\/png;base64,MATCH/);
+  }
+});

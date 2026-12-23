@@ -34,6 +34,12 @@ function studentModeProject(data){
   const mode=active.mode,ids=activeModeIds(active,mode),media={...active.media};
   for(const other of EDITOR_MODES)if(other!==mode)for(const key of MODE_MEDIA[other])if(typeof media[key]==='string')media[key]='';
   const questions=(active.questions||[]).filter(q=>ids.has(q.id));
+  // Retain hidden artwork in the teacher's JSON only.
+  active.resultScreens={...active.resultScreens};
+  for(const kind of ['win','lose']){
+    const cfg=active.resultScreens[kind];
+    if(cfg?.scene&&resultBackdrop(cfg)!=='custom')active.resultScreens[kind]={...cfg,scene:''};
+  }
   return {...active,media,questions,players:mode==='field'?active.players:[],keeperQuestionId:mode==='keeper'?active.keeperQuestionId:null,keeperQuestionIds:mode==='keeper'?active.keeperQuestionIds:[],catchQuestionIds:mode==='catch'?active.catchQuestionIds:[]};
 }
 // Legacy projects can already contain authored question lists for multiple

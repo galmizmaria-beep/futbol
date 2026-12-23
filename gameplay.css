@@ -68,7 +68,7 @@
   box-shadow:0 12px 30px #00150b66,inset 0 1px #ffffff12;
   backdrop-filter:blur(12px);
 }
-.keeper-mode{
+.keeper-mode,.result-backdrop.keeper-scenery{
   background:
     radial-gradient(ellipse at 50% 5%,#b6ffe221 0,transparent 28%),
     linear-gradient(180deg,#0a392b 0%,#0b5b3d 46%,#08723e 62%,#064f2f 100%);
@@ -324,8 +324,8 @@
 .result-card{
   position:relative;
   z-index:1;
-  width:min(660px,92%);
-  padding:30px;
+  width:min(96%,max(260px,calc(min(660px,92%) * var(--resultScale,1))));
+  padding:calc(30px * var(--resultScale,1));
   border-radius:26px;
   background:var(--resultCard,#0d3c2e);
   color:var(--resultText,#fff);
@@ -334,9 +334,10 @@
   text-align:center;
 }
 .result-card h1{
-  margin:10px 0 16px;
+  margin:calc(10px * var(--resultScale,1)) 0 calc(16px * var(--resultScale,1));
   color:var(--resultText,#fff);
-  font-size:42px;
+  font-size:calc(42px * var(--resultScale,1));
+  overflow-wrap:anywhere;
 }
 .result-asset{
   display:block;
@@ -427,7 +428,7 @@
 .mode-keeper .keeper-live .keeper-hint button{display:none}
 .mode-keeper .keeper-ball{user-select:none;-webkit-user-select:none}
 .mode-keeper .result-screen{overflow:auto;align-items:safe center;padding:12px}
-.mode-keeper .result-card{padding:16px}
+.mode-keeper .result-card{padding:calc(16px * var(--resultScale,1))}
 .sort-item>span,.oral-answer{font-family:var(--afont);font-size:var(--asize)}
 .task-card h2,.answer-btn,.sort-item>span{overflow-wrap:anywhere}
 @container (max-width:680px){
@@ -512,7 +513,7 @@
 .catch-lanes{display:flex;justify-content:center;flex-wrap:wrap;gap:4px;margin-top:3px}
 .catch-lanes button{background:var(--button);color:#082619;font-size:12px}
 .mode-catch .result-screen{overflow:auto;align-items:safe center;padding:12px}
-.mode-catch .result-card{padding:16px}
+.mode-catch .result-card{padding:calc(16px * var(--resultScale,1))}
 @container(max-width:680px){.mode-catch .game-top{justify-content:center;min-height:40px;padding:4px}.mode-catch .game-logo,.mode-catch .game-spacer{display:none}.mode-catch .hud{font-size:11px;gap:3px}.mode-catch .hud-pill{padding:4px 6px}.mode-catch .task-overlay{padding:8px}.mode-catch .task-card{width:100%;max-height:100%;padding:14px}.catch-strip{font-size:11px;gap:7px}.catch-hint{font-size:11px}}
 /* Keep the first-person gloves visible instead of covering them with the controls. */
 .mode-catch .catch-hint{top:6px;bottom:auto;max-width:94%;width:max-content}

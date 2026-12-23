@@ -77,6 +77,10 @@
   width:100%;
   margin-top:8px;
 }
+.result-editor output{float:right;color:#155d40;font-variant-numeric:tabular-nums}
+.button-ink{align-items:end;margin-bottom:14px}
+.button-ink label{margin:0}
+.button-ink button{min-height:44px;background:#edf5f0;color:#155d40;border-color:#d5e5db;font-size:12px}
 
 .keeper-bot-note{
   margin:8px 0 14px;
