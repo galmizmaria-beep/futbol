@@ -532,16 +532,22 @@ function installFonts(){
   };
 }
 function previewFonts(){
-  const {gameFont,button,buttonText}=project.theme;
+  const {gameFont,button,buttonText,card,text}=project.theme;
   const select=$('#gameFont');
   select.value=gameFont;
   select.style.fontFamily=gameFont;
   $('#gameFontSample').style.fontFamily=gameFont;
   $('#gameFontTitle').textContent=project.meta.title||project.titleScreen.title||'Футбол';
-  const action=$('#gameFontAction');
-  action.textContent=project.titleScreen.playText||tr('start');
-  action.style.backgroundColor=button;
-  action.style.color=buttonText||'#0b2419';
+  $('#gameFontAction').textContent=project.titleScreen.playText||tr('start');
+  const taskSample=$('#taskStyleSample');
+  taskSample.style.backgroundColor=card;
+  taskSample.style.color=text;
+  taskSample.style.fontFamily=gameFont;
+  $('#taskActionSample').textContent=tr('submit');
+  for(const action of [$('#gameFontAction'),$('#taskActionSample')]){
+    action.style.backgroundColor=button;
+    action.style.color=buttonText||'#0b2419';
+  }
   $('#taskFontControls').hidden=!!gameFont;
   $('#gameFontNotice').hidden=!gameFont;
   for(const type of ['question','answer']){

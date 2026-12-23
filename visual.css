@@ -14,7 +14,7 @@
 .result-screen{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
 .result-card{min-width:0;max-height:100%;overflow:auto}
 .result-card .game-button{max-width:100%;overflow-wrap:anywhere}
-#game.custom-button-text :is(.game-button,.answer-btn,.sort-item button,.visual-home,.catch-lanes button){color:var(--buttonText)}
+#game.custom-button-text :is(.game-button,.sort-item button,.visual-home,.catch-lanes button){color:var(--buttonText)}
 .result-backdrop{opacity:1}.result-backdrop:has(.result-scene)::after{content:'';position:absolute;inset:0;background:#0003}
 .visual-result-buttons{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 .visual-submit-custom [data-act="submit"]{font-size:var(--submitSize)}

@@ -622,7 +622,7 @@ test('Final sizes, backdrop choices and button text survive resume, undo and bot
     const game=harness([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]));
     game.run("const css={};$('#game').style.setProperty=(k,v)=>css[k]=v;finish('lose')");
     assert.equal(game.run("css['--buttonText']"),'#1a2b3c');
-    assert.match(html,/custom-button-text :is\(\.game-button,\.answer-btn,\.sort-item button,\.visual-home/);
+    assert.match(html,/custom-button-text :is\(\.game-button,\.sort-item button,\.visual-home/);
     assert.match(game.html(),/--resultScale:1\.4;/);
     assert.match(game.html(),/--resultBg:#0a1122/);
     assert.doesNotMatch(game.html(),/class="result-scene"/);
@@ -758,5 +758,46 @@ test('Timeout art, style, text, controls and preview survive draft resume and bo
     }
     out.run("finish('win')");
     assert.doesNotMatch(out.html(),/TIMER_Scene|Финальный свисток/);
+  }
+});
+
+test('Task text, options and action buttons keep their own colours through reset, undo and resume',()=>{
+  const storage=draftStorage(),h=harness(sources,storage);
+  setVisual(h,'textColor','#fae8a4');
+  setVisual(h,'buttonTextColor','#1a1122');
+  assert.equal(h.run("$('#taskStyleSample').style.color"),'#fae8a4');
+  assert.equal(h.run("$('#taskActionSample').style.color"),'#1a1122');
+  setVisual(h,'textColor','#eeffdd');
+  assert.equal(h.run("project.theme.buttonText"),'#1a1122');
+  h.run("$('#resetButtonText').onclick()");
+  assert.equal(h.run("project.theme.text"),'#eeffdd');
+  assert.equal(h.run("$('#taskActionSample').style.color"),'#0b2419');
+  h.run("$('#undoBtn').onclick();flushDraft()");
+  const g=reopen(storage);
+  assert.equal(g.run("$('#textColor').value"),'#eeffdd');
+  assert.equal(g.run("$('#buttonTextColor').value"),'#1a1122');
+  assert.equal(g.run("$('#taskStyleSample').style.color"),'#eeffdd');
+  assert.equal(g.run("$('#taskActionSample').style.color"),'#1a1122');
+});
+
+test('In exported games, selecting an answer keeps the task colour and only actions get the button colour',()=>{
+  const h=harness();
+  h.run("switchProjectMode('keeper');keeperQuestion().hint='Подсказка'");
+  setVisual(h,'textColor','#ffddaa');
+  setVisual(h,'buttonTextColor','#403010');
+  for(const method of ['exportHtml()','exportHtml(FootballExport.lightProject(project))']){
+    const html=h.run(method),css=html.match(/<style>([\s\S]+?)<\/style>/)[1];
+    const g=harness([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]));
+    g.run("const props={};$('#game').style.setProperty=(k,v)=>props[k]=v;start()");
+    g.aim();
+    g.run("G.selected.add(curQ().options[0].id);renderGame()");
+    assert.match(g.html(),/answer-btn selected/);
+    assert.match(g.html(),/data-act="submit"/);
+    assert.equal(g.run("props['--gameText']"),'#ffddaa');
+    assert.equal(g.run("props['--buttonText']"),'#403010');
+    assert.match(css,/\.answer-btn\{[^}]*color:var\(--gameText\)/);
+    assert.match(css,/\.task-card \.panel-note\{color:var\(--gameText\)/);
+    assert.doesNotMatch(css,/custom-button-text[^{]*\.answer-btn/);
+    assert.doesNotMatch(css,/\.answer-btn\.selected\{[^}]*[;{\s]color:/);
   }
 });
