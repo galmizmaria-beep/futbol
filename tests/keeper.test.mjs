@@ -314,23 +314,27 @@ test('Changing design settings during image processing does not discard the sele
   const h=harness();h.run("let done;FootballImages.optimize=()=>new Promise(r=>done=r);let testInput={files:[{name:'test.png'}],value:''};let pendingMedia=mediaInput(testInput,'keeperBackground');sync();done({data:'data:image/png;base64,fixture',originalBytes:7,bytes:7});");assert.equal(await h.run('pendingMedia'),true);assert.equal(h.run('project.media.keeperBackground'),'data:image/png;base64,fixture');
 });
 
-test('Catch mode is an independent bank; successful shots and wrong answers finish and restart',()=>{
+test('Catch mode is an independent bank; next shot starts automatically, threshold and exhaustion decide result',()=>{
   const h=harness();const before=h.run('JSON.stringify({field:fieldQuestions().map(q=>q.id),keeper:keeperQuestions().map(q=>q.id)})');
-  h.run("project.mode='catch';ensure();project.soundEnabled=false;project.catchQuestionIds.push(question().id);project.questions.push({...question(),id:project.catchQuestionIds[1]});G.editorTest=true;reset()");
+  h.run("project.mode='catch';ensure();project.soundEnabled=false;project.catchAssist=true;project.catchQuestionIds.push(question().id);project.questions.push({...question(),id:project.catchQuestionIds[1]});G.editorTest=true;reset()");
   assert.equal(h.run('JSON.stringify({field:fieldQuestions().map(q=>q.id),keeper:keeperQuestions().map(q=>q.id)})'),before);
   h.run('launchCatch()');h.flush();assert.equal(h.run('G.task'),true);h.answer(true);
   assert.equal(h.run('G.catchSeries.saves'),1);assert.equal(h.run('G.points'),100);
-  h.run('launchCatch()');h.flush();h.answer(false);
-  assert.equal(h.run('G.catchSeries.conceded'),1);assert.equal(h.run('G.result'),'win');assert.equal(h.run('G.lives'),2);
-  h.run('reset();project.lives=1;reset();launchCatch()');h.flush();h.answer(false);assert.equal(h.run('G.result'),'lose');assert.equal(h.run('G.catchSeries.conceded'),1);
+  assert.equal(h.run('G.task'),true);h.answer(false);
+  assert.equal(h.run('G.catchSeries.conceded'),1);assert.equal(h.run('G.result'),'lose');assert.equal(h.run('G.lives'),2);
+  h.run('project.catchPercent=50;reset();launchCatch()');h.flush();h.answer(true);h.answer(false);assert.equal(h.run('G.result'),'win');
+  h.run('project.lives=1;reset();launchCatch()');h.flush();h.answer(false);assert.equal(h.run('G.result'),'lose');assert.equal(h.run('G.catchSeries.conceded'),1);
   h.run('reset()');assert.equal(h.run('G.catchSeries.saves'),0);assert.equal(h.run('G.ended'),false);
 });
-test('Catch direction selection is optional, mistakes do not cost a life, and all-correct catches win',()=>{
-  const h=harness();h.run("project.mode='catch';ensure();project.soundEnabled=false;project.catchManual=true;G.editorTest=true;reset();launchCatch()");h.flush();
-  assert.equal(h.run("G.catchSeries.phase"),'choose');h.run('chooseCatchLane((G.catchSeries.lane+1)%3)');assert.equal(h.run('G.lives'),3);assert.equal(h.run('G.task'),false);h.run('chooseCatchLane(G.catchSeries.lane)');h.answer(true);assert.equal(h.run('G.result'),'win');assert.equal(h.run('G.catchSeries.saves'),1);
-  const html=h.run('exportHtml()');assert.match(html,/"mode":"catch"/);assert.match(html,/catch-surface/);
+test('Catch free aiming waits for actual glove position; wrong movements and aiming time cost no life, all wrong loses',()=>{
+  const h=harness();h.run("project.mode='catch';ensure();project.soundEnabled=false;G.editorTest=true;reset();launchCatch()");h.flush();
+  assert.equal(h.run("G.catchSeries.phase"),'aim');h.run('moveCatchGloves(catchLaneX((G.catchSeries.lane+1)%3),G.catchSeries.targetY)');assert.equal(h.run('G.lives'),3);assert.equal(h.run('G.task'),false);
+  h.run('G.time=1');h.tick();assert.equal(h.run('G.time'),1);
+  h.run('moveCatchGloves(catchLaneX(G.catchSeries.lane),G.catchSeries.targetY)');h.answer(true);assert.equal(h.run('G.result'),'win');assert.equal(h.run('G.catchSeries.saves'),1);
+  h.run("project.timerEnabled=false;reset();launchCatch()");h.flush();h.run('moveCatchGloves(catchLaneX(G.catchSeries.lane),G.catchSeries.targetY)');h.answer(false);assert.equal(h.run('G.result'),'lose');assert.equal(h.run('G.lives'),2);
+  h.run("window.CATCH_DEFAULT_ART={gloves:'data:image/webp;base64,fixture'}");
+  const html=h.run('exportHtml()');assert.match(html,/"mode":"catch"/);assert.match(html,/catch-surface/);assert.match(html,/data:image\/webp;base64,fixture/);
 });
-
 
 test('Optional title screen, return, distinct result visual settings and export',()=>{
   const h=harness();
@@ -350,4 +354,65 @@ test('Optional title screen, return, distinct result visual settings and export'
   assert.match(h.html(),/Финал чемпионата/);
   const html=h.run('exportHtml()'),scripts=[...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);const exported=harness(scripts);
   assert.match(exported.html(),/Финал чемпионата/);
+});
+
+test('Switching between all three projects preserves each independent title, media, final, timer, theme and question bank; exports isolate student mode',()=>{
+  const h=harness();
+  h.run(`const legacy=defaults();legacy.mode='keeper';legacy.meta.title='Папа, лови!';legacy.lives=7;legacy.timerSeconds=240;
+  legacy.media.keeper='data:image/png;base64,PAPA_KEEPER';legacy.media.keeperBackground='data:image/png;base64,PAPA_BG';
+  legacy.resultScreens.win.asset='data:image/png;base64,PAPA_WIN';legacy.resultScreens.lose.asset='data:image/png;base64,PAPA_LOSE';
+  legacy.theme.uiColor='#123456';legacy.titleScreen={enabled:true,cover:'PAPA_COVER'};legacy.questions[0].text='Задание папы';legacy.keeperQuestionIds=[legacy.questions[0].id];
+  openProject(legacy);switchProjectMode('catch');`);
+  assert.equal(h.run('project.meta.title'),'Мой футбольный урок');
+  assert.equal(h.run('project.lives+":"+project.timerSeconds'),'3:180');
+  assert.equal(h.run('project.resultScreens.win.asset+project.resultScreens.lose.asset'),'');
+  assert.equal(h.run('project.titleScreen.enabled'),false);
+  assert.equal(h.run('project.theme.uiColor'), '#071b15');
+  assert.equal(h.run('catchQuestions()[0].text'),'Какой ответ верный?');
+  h.run(`project.meta.title='Лови';project.lives=5;project.timerSeconds=90;project.theme.uiColor='#abcdef';project.resultScreens.win.asset='CATCH_WIN';catchQuestions()[0].text='Только ловля';changed(false);switchProjectMode('field');project.meta.title='Поле';project.lives=9;fieldQuestions()[0].text='Только поле';changed(false);switchProjectMode('keeper')`);
+  assert.equal(h.run('project.meta.title'),'Папа, лови!');
+  assert.equal(h.run('keeperQuestions()[0].text'),'Задание папы');
+  assert.equal(h.run('project.resultScreens.win.asset'),'data:image/png;base64,PAPA_WIN');
+  assert.equal(h.run('project.theme.uiColor'), '#123456');
+  assert.equal(h.run('project.lives+":"+project.timerSeconds'),'7:240');
+  h.run("switchProjectMode('catch');const copied=JSON.stringify(project);openProject(JSON.parse(copied));");
+  assert.equal(h.run('project.meta.title'),'Лови');
+  assert.equal(h.run('catchQuestions()[0].text'),'Только ловля');
+  assert.equal(h.run('project.lives+":"+project.timerSeconds'),'5:90');
+  assert.equal(h.run('project.resultScreens.win.asset'),'CATCH_WIN');
+  assert.equal(h.run('project.theme.uiColor'),'#abcdef');
+  assert.equal(h.run("exportHtml().includes('PAPA_WIN')"),false);
+  assert.equal(h.run("exportHtml().includes('Только поле')"),false);
+  assert.equal(h.run("exportHtml().includes('Только ловля')"),true);
+  h.run("switchProjectMode('field')");
+  assert.equal(h.run('project.meta.title'),'Поле');
+  assert.equal(h.run('project.lives'),9);
+  assert.equal(h.run('fieldQuestions()[0].text'),'Только поле');
+});
+
+test('Migration retains explicitly authored legacy inactive questions but never copies active common design',()=>{
+  const h=harness();
+  h.run(`const old=defaults();old.mode='keeper';old.resultScreens.win.asset='DAD';old.questions[0].text='Вопрос вратаря';old.keeperQuestionIds=[old.questions[0].id];
+  const q=question();q.text='Свой вопрос ловли';old.questions.push(q);old.catchQuestionIds=[q.id];old.media.catchOpponent='CUSTOM_OPPONENT';old.catchSpeed=1200;
+  openProject(old);switchProjectMode('catch');`);
+  assert.equal(h.run('catchQuestions()[0].text'),'Свой вопрос ловли');
+  assert.equal(h.run('project.media.catchOpponent'),'CUSTOM_OPPONENT');
+  assert.equal(h.run('project.catchSpeed'),1200);
+  assert.equal(h.run('project.resultScreens.win.asset'),'');
+  h.run("switchProjectMode('keeper')");
+  assert.equal(h.run('keeperQuestions()[0].text'),'Вопрос вратаря');
+  assert.equal(h.run('project.resultScreens.win.asset'),'DAD');
+});
+
+test('Legacy catch demo switched from an authored keeper restores original design to keeper, not catch',()=>{
+  const h=harness();
+  h.run(`const draft=defaults();draft.mode='catch';draft.meta.title='Original keeper project';draft.resultScreens.win.asset='LEGACY_WIN';draft.resultScreens.lose.asset='LEGACY_LOSE';draft.lives=7;draft.questions[0].text='Authored keeper';draft.keeperQuestionIds=[draft.questions[0].id];const cq=question();draft.questions.push(cq);draft.catchQuestionIds=[cq.id];openProject(draft)`);
+  assert.equal(h.run('project.resultScreens.win.asset+project.resultScreens.lose.asset'),'');
+  assert.equal(h.run('project.lives'),3);
+  assert.equal(h.run('catchQuestions()[0].text'),'Какой ответ верный?');
+  h.run("switchProjectMode('keeper')");
+  assert.equal(h.run('project.resultScreens.win.asset'),'LEGACY_WIN');
+  assert.equal(h.run('project.resultScreens.lose.asset'),'LEGACY_LOSE');
+  assert.equal(h.run('keeperQuestions()[0].text'),'Authored keeper');
+  assert.equal(h.run('project.lives'),7);
 });

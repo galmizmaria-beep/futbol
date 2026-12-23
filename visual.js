@@ -39,7 +39,7 @@ function visualAction(e){
   if(a==='visual-play'){
     G.titleActive=false;G.previewTitle=false;
     if(editorMode()){renderGame();return true}
-    G.running=false;renderGame();
+    G.running=false;if(project.mode==='catch')launchCatch();else renderGame();
     return true;
   }
   if(a==='visual-home'){reset(false);G.titleActive=!!project.titleScreen?.enabled;G.previewTitle=editorMode()&&!!project.titleScreen?.enabled;renderGame();return true}

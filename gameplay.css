@@ -512,3 +512,23 @@
 @container(max-width:680px){.mode-catch .game-top{justify-content:center;min-height:40px;padding:4px}.mode-catch .game-logo,.mode-catch .game-spacer{display:none}.mode-catch .hud{font-size:11px;gap:3px}.mode-catch .hud-pill{padding:4px 6px}.mode-catch .task-overlay{padding:8px}.mode-catch .task-card{width:100%;max-height:100%;padding:14px}.catch-strip{font-size:11px;gap:7px}.catch-hint{font-size:11px}}
 /* Keep the first-person gloves visible instead of covering them with the controls. */
 .mode-catch .catch-hint{top:6px;bottom:auto;max-width:94%;width:max-content}
+
+/* Free first-person glove control. The ball pauses at the catch plane; the
+   learner can reach it without racing the curriculum timer. */
+.catch-surface[data-phase="flight"],.catch-surface[data-phase="aim"]{touch-action:none;cursor:crosshair}
+.catch-surface:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+.catch-gloves{top:var(--glove-y);bottom:auto;left:var(--glove-x);width:min(35%,350px);height:34%;transform:translate(-50%,-50%);transition:none;pointer-events:none}
+.catch-surface[data-phase="flight"] .catch-ball{animation:catch-flight-free var(--catch-duration) cubic-bezier(.27,.36,.83,.97) forwards}
+.catch-surface[data-phase="aim"] .catch-ball,.catch-surface[data-phase="question"] .catch-ball,.catch-surface[data-phase="saved"] .catch-ball,.catch-surface[data-phase="goal"] .catch-ball{left:var(--catch-x);top:var(--catch-y);transform:translate(-50%,-50%) scale(2.8)}
+@keyframes catch-flight-free{from{left:50%;top:52%;transform:translate(-50%,-50%) scale(.8)}to{left:var(--catch-x);top:var(--catch-y);transform:translate(-50%,-50%) scale(2.8)}}
+@keyframes catch-miss{from{left:var(--catch-x);top:var(--catch-y);transform:translate(-50%,-50%) scale(2.8)}to{left:var(--catch-x);top:120%;transform:translate(-50%,-50%) scale(4.5);opacity:0}}
+.catch-surface[data-phase="saved"] .catch-gloves{animation:none}
+.catch-target{display:none;pointer-events:none;position:absolute;left:var(--catch-x);top:var(--catch-y);transform:translate(-50%,-50%);height:23%;aspect-ratio:1;border:2px solid #ffffffc9;border-radius:50%;background:#00000013;box-shadow:0 0 0 5px #ffffff18;z-index:4}
+.catch-surface[data-phase="aim"] .catch-target{display:block}
+.catch-surface[data-phase="aim"] .catch-ball,.catch-surface[data-phase="question"] .catch-ball{z-index:7}
+.mode-catch .catch-hint{pointer-events:none}
+.mode-catch .catch-hint button{pointer-events:auto}
+
+/* The photographic field has its own perspective, so don't overlay the old goal frame. */
+.custom-catch-bg .catch-net{display:none}
+.custom-catch-bg .catch-opponent{width:24%;height:43%;top:10%;max-width:230px;filter:drop-shadow(1px 5px 5px #0005)}

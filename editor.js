@@ -4,7 +4,91 @@ function qClick(e){const q=qActive();if(!q)return;const m=e.target.closest('[dat
 function selectPlayerForEdit(id){const p=project.players.find(x=>x.id===id);if(!p)return;G.editPlayer=id;G.editFieldKeeper=false;G.task=false;G.previewQuestionId=null;$$('.editor-tabs button').forEach(x=>x.classList.toggle('active',x.dataset.tab==='players'));$$('.tab-panel').forEach(x=>x.classList.toggle('active',x.dataset.panel==='players'));renderPlayers();renderGame();requestAnimationFrame(()=>document.querySelector('[data-player-card="'+CSS.escape(id)+'"]')?.scrollIntoView({block:'nearest'}))}
 function safeName(){return(project.meta.title||'football-game').trim().replace(/[^a-zа-яё0-9_-]+/gi,'-').replace(/^-|-$/g,'')||'football-game'}
 function dl(content,name,type){const b=new Blob([content],{type}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+// The editor stores only inactive profiles here; the active profile stays at the
+// existing top level (legacy JSON remains importable). Student exports never
+// contain other modes' saved profiles or their unused artwork.
+const EDITOR_MODES=['field','keeper','catch'];
+const MODE_MEDIA={
+  field:['fieldBackground','teamKeeper','fieldKeeper','teamKeeperX','teamKeeperY','teamKeeperSize','fieldKeeperX','fieldKeeperY','fieldKeeperSize','fieldMarkX','fieldMarkY','fieldMarkW','fieldMarkH'],
+  keeper:['keeper','keeperBackground','goal','goalBackdrop','goalX','goalY','goalW','goalH','goalHitX','goalHitY','goalHitW','goalHitH','keeperX','keeperY','keeperSize','ballX','ballY','ballSize','geometryResponsive'],
+  catch:['catchBackground','catchOpponent','catchGloves','catchBall']
+};
+function activeModeIds(data,mode){
+  const keeper=new Set([...(data.keeperQuestionIds||[]),...(data.keeperQuestionId?[data.keeperQuestionId]:[])]),caught=new Set(data.catchQuestionIds||[]);
+  return mode==='keeper'?keeper:mode==='catch'?caught:new Set((data.questions||[]).filter(q=>!keeper.has(q.id)&&!caught.has(q.id)).map(q=>q.id));
+}
+function studentModeProject(data){
+  const {modeStates,...active}=data;
+  const mode=active.mode,ids=activeModeIds(active,mode),media={...active.media};
+  for(const other of EDITOR_MODES)if(other!==mode)for(const key of MODE_MEDIA[other])if(typeof media[key]==='string')media[key]='';
+  const questions=(active.questions||[]).filter(q=>ids.has(q.id));
+  return {...active,media,questions,players:mode==='field'?active.players:[],keeperQuestionId:mode==='keeper'?active.keeperQuestionId:null,keeperQuestionIds:mode==='keeper'?active.keeperQuestionIds:[],catchQuestionIds:mode==='catch'?active.catchQuestionIds:[]};
+}
+// Legacy projects can already contain authored question lists for multiple
+// mechanics. Move only explicit inactive work into a factory profile; the
+// common legacy design cannot be attributed safely, so it remains active only.
+function importModeStates(data){
+  if(data.modeStates&&typeof data.modeStates==='object'&&!Array.isArray(data.modeStates)){
+    const states={};
+    for(const mode of EDITOR_MODES)if(mode!==data.mode&&data.modeStates[mode]&&typeof data.modeStates[mode]==='object'){
+      const {modeStates:ignored,...profile}=data.modeStates[mode];states[mode]={...profile,mode};
+    }
+    return {...data,modeStates:states};
+  }
+  const activeMode=EDITOR_MODES.includes(data.mode)?data.mode:'field',states={},active={...data,media:{...data.media},mode:activeMode};
+  const sourceQuestions=data.questions||[],activeIds=activeModeIds(data,activeMode),moved=new Set(),factory=defaults();
+  const authored=q=>q.text!=='Какой ответ верный?'||JSON.stringify((q.options||[]).map(o=>[o.text,!!o.correct]))!==JSON.stringify([['Первый вариант',true],['Второй вариант',false],['Третий вариант',false]])||q.type!=='single'||!!q.hint||!!q.explanation;
+  for(const mode of EDITOR_MODES){
+    if(mode===activeMode)continue;
+    const ids=activeModeIds(data,mode),qs=sourceQuestions.filter(q=>ids.has(q.id)&&!activeIds.has(q.id)&&!moved.has(q.id));
+    const customMedia=MODE_MEDIA[mode].some(key=>typeof data.media?.[key]==='string'&&data.media[key]&&data.media[key]!==factory.media[key]);
+    if(!qs.some(authored)&&!customMedia)continue;
+    const profile={...defaults(),mode};
+    const valid=new Set(qs.map(q=>q.id));
+    profile.questions=qs;qs.forEach(q=>moved.add(q.id));
+    if(mode==='keeper'){profile.keeperQuestionIds=[...(data.keeperQuestionIds||[]),...(data.keeperQuestionId?[data.keeperQuestionId]:[])].filter((id,i,a)=>valid.has(id)&&a.indexOf(id)===i);profile.keeperQuestionId=profile.keeperQuestionIds[0]||null;}
+    if(mode==='catch')profile.catchQuestionIds=(data.catchQuestionIds||[]).filter(id=>valid.has(id));
+    if(mode==='field')profile.players=(data.players||[]).filter(p=>valid.has(p.questionId));
+    for(const key of Object.keys(data))if(key.startsWith(mode)&&key!=='mode'&&!['keeperQuestionId','keeperQuestionIds','catchQuestionIds'].includes(key)){profile[key]=data[key];delete active[key]}
+    for(const key of MODE_MEDIA[mode])if(Object.hasOwn(data.media||{},key)){profile.media[key]=data.media[key];delete active.media[key]}
+    if(mode==='field')active.players=[];
+    if(mode==='keeper'){active.keeperQuestionId=null;active.keeperQuestionIds=[]}
+    if(mode==='catch')active.catchQuestionIds=[];
+    states[mode]=profile;
+  }
+  active.questions=sourceQuestions.filter(q=>!moved.has(q.id));
+  // Version 2.14.0 used one common design for every mode. A legacy draft opened
+  // on the unedited catch demo after switching from a single authored mode
+  // still owns the original design in that authored mode, not the new demo.
+  if(activeMode==='catch'&&!sourceQuestions.some(q=>activeIds.has(q.id)&&authored(q))){
+    const owners=EDITOR_MODES.filter(mode=>mode!=='catch'&&states[mode]&&states[mode].questions.some(authored));
+    if(owners.length===1){
+      const inherited=states[owners[0]];
+      for(const key of ['meta','locale','lives','timerEnabled','timerSeconds','soundEnabled','reducedMotion','publicUrl','theme','titleScreen','resultScreens']){
+        if(Object.hasOwn(data,key))inherited[key]=data[key];
+        if(Object.hasOwn(factory,key))active[key]=factory[key];else delete active[key];
+      }
+    }
+  }
+  return {...active,modeStates:states};
+}
+function switchProjectMode(mode){
+  if(!EDITOR_MODES.includes(mode)||mode===project.mode)return;
+  if(mediaRequests.size){toast('Дождитесь загрузки изображений перед переключением режима.');return}
+  cancelMediaRequests();++loadSequence;
+  const {modeStates={},...active}=project,states={...modeStates};
+  states[active.mode]=active;
+  const profile=states[mode]||{...defaults(),mode};
+  delete states[mode];
+  project={...profile,mode,modeStates:states};
+  activeQ=null;
+  Object.assign(G,{editPlayer:null,editFieldKeeper:false,editTeamKeeper:false,editorTest:false,keeperEditIndex:0,catchEditIndex:0,previewQuestionId:null});
+  const test=$('#testGame');if(test){test.textContent='▶ Тест игры';test.classList.remove('active')}
+  refreshProject();changed(false);flushDraft();
+}
+
 function exportHtml(snapshot=project){
+  snapshot=studentModeProject(snapshot);
   const {css,js}=window.FOOTBALL_RUNTIME;
   const fonts=Object.entries(window.FOOTBALL_FONTS)
     .filter(([name])=>[snapshot.theme.questionFont,snapshot.theme.answerFont].some(font=>font.includes(name)))
@@ -21,7 +105,7 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent
 body{display:block!important;min-height:0!important}
 #game.game-shell{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;min-height:0!important;min-width:0!important;max-width:none!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;outline:0!important;box-shadow:none!important}
 </style></head><body><div id="game" class="game-shell"></div>
-<script>window.FOOTBALL_PLAY_ONLY=true;window.FOOTBALL_BOOT_PROJECT=${p};window.FOOTBALL_I18N=${translations};<\/script>
+<script>window.FOOTBALL_PLAY_ONLY=true;window.FOOTBALL_BOOT_PROJECT=${p};window.FOOTBALL_I18N=${translations};${snapshot.mode==='catch'?'window.CATCH_DEFAULT_ART='+JSON.stringify(catchArtForExport(snapshot)).replace(/</g,'\\u003c')+';':''}<\/script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"><\/script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"><\/script>
 <script>${js}<\/script></body></html>`;
@@ -86,7 +170,7 @@ function refreshProject(){
 function openProject(data){
   const previous=project,previousQuestion=activeQ;
   try{
-    project=data;
+    project=importModeStates(data);
     activeQ=null;
     refreshProject();
   }catch(error){
@@ -214,7 +298,7 @@ function bindEditor(){if(PLAY_ONLY)return;bindVisualControls();bindCatchEditor()
     changed(false);
   });
   $$('.editor-tabs button').forEach(b=>b.onclick=()=>{$$('.editor-tabs button').forEach(x=>x.classList.toggle('active',x===b));$$('.tab-panel').forEach(p=>p.classList.toggle('active',p.dataset.panel===b.dataset.tab))});
-  $$('[data-mode-choice]').forEach(b=>b.onclick=()=>{project.mode=b.dataset.modeChoice;G.task=false;G.previewQuestionId=null;sync();if(project.mode==='keeper')renderKeeperTaskEditor();if(project.mode==='catch')renderCatchTaskEditor();reset();changed()});
+  $$('[data-mode-choice]').forEach(b=>b.onclick=()=>switchProjectMode(b.dataset.modeChoice));
   const controlIds=['projectTitle','localeSelect','livesInput','timerInput','timerEnabled','soundEnabled','reducedMotion','publicUrl','fieldPassMode','fieldScoring','fieldAnimation','fieldKeeperAnimation','fieldKeeperSide','keeperDifficulty','accentColor','gameUiColor','cardColor','textColor','buttonColor','questionSize','answerSize','cardOpacity','mathPreviewEnabled','questionFont','answerFont','inputBg','glowSelect','winTitle','winCardColor','winBgColor','winTextColor','winGlow','loseTitle','loseCardColor','loseBgColor','loseTextColor','loseGlow','fieldMarkX','fieldMarkY','fieldMarkW','fieldMarkH','goalX','goalY','goalW','goalH','goalHitX','goalHitY','goalHitW','goalHitH','keeperX','keeperY','keeperSize','ballX','ballY','ballSize'];
   controlIds.forEach(id=>{const el=$('#'+id);if(el)el.addEventListener(['localeSelect','timerEnabled','soundEnabled','reducedMotion','fieldPassMode','fieldScoring','fieldAnimation','fieldKeeperAnimation','fieldKeeperSide','keeperDifficulty','mathPreviewEnabled','winGlow','loseGlow'].includes(id)?'change':'input',readControls)});
   const resetFieldSequence=()=>{const list=typeof orderedPlayers==='function'?orderedPlayers():project.players;G.active=project.fieldPassMode==='ordered'?(project.media.teamKeeper?'__teamKeeper__':list[0]?.id||null):project.players[0]?.id||null;G.task=false;G.pending=null;G.previewQuestionId=null;renderGame();changed(false)};const passMode=$('#fieldPassMode');if(passMode)passMode.onchange=()=>{project.fieldPassMode=passMode.value;resetFieldSequence()};const keeperSide=$('#fieldKeeperSide');if(keeperSide)keeperSide.onchange=()=>{project.fieldKeeperSide=keeperSide.value;project.media.teamKeeperX=keeperSide.value==='right'?94:6;resetFieldSequence()};
