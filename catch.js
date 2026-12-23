@@ -14,11 +14,12 @@ function newCatchSeries(){
   if(project.catchShuffle)for(let i=ids.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]]}
   return {ids,queue:ids.slice(),index:0,correct:new Set(),seen:new Set(),results:[],saves:0,conceded:0,lane:1,phase:'ready',gloveX:50,gloveY:84,targetY:65};
 }
-const catchLabels={
-  ru:{accuracy:'Верных ответов',target:'Для победы',saved:'Поймано',conceded:'Пропущено',move:'Подведите перчатки к мячу мышью, пальцем или стрелками',preview:'Предпросмотр: вратарь от первого лица',shot:'Соперник бьёт!',catch:'Мяч пойман!',goal:'Гол соперника!',await:'Ответьте на задание, чтобы удержать мяч.',intro:'Перемещайте перчатки к мячу. Верный ответ — сейв, неверный — пропущенный гол.',introAssist:'Перчатки движутся автоматически. Ответьте верно, чтобы поймать мяч.'},
-  en:{accuracy:'Correct answers',target:'To win',saved:'Caught',conceded:'Conceded',move:'Move the gloves to the ball with mouse, touch or arrow keys',preview:'Preview: first-person goalkeeper',shot:'Opponent shoots!',catch:'Caught!',goal:'Opponent scores!',await:'Answer correctly to hold the ball.',intro:'Move the gloves to the ball. A correct answer saves it; a wrong answer concedes a goal.',introAssist:'Gloves move automatically. Answer correctly to save the ball.'}
-};
-function ct(k){return (catchLabels[project.locale]||catchLabels.en)[k]}
+function ct(k){
+  const labels=tr('catchLabels');
+  if(k==='accuracy')return tr('accuracy');
+  if(k==='intro'||k==='introAssist')return (k==='intro'?labels.move:labels.introAssist)+' '+labels.await;
+  return labels[k];
+}
 function catchLaneX(n){return [19,50,81][n]||50}
 function cancelCatch(){clearTimeout(G.catchFlightTimer);clearTimeout(G.catchResultTimer)}
 function launchCatch(){
@@ -103,7 +104,7 @@ function catchMarkup(){
 }
 function renderCatchTaskEditor(){
   if(PLAY_ONLY)return;const box=$('#catchTaskEditor');if(!box)return;
-  box.innerHTML=catchQuestions().map((q,i)=>'<details class="keeper-task-item" '+(G.catchEditIndex===i?'open':'')+'><summary>Задание '+(i+1)+': '+esc(q.text).slice(0,42)+'</summary><div class="keeper-task-body">'+renderInlineTask(q,'catch:'+i)+'<label>Баллы<input type="number" min="0" data-catch-index="'+i+'" data-catch-key="points" value="'+(q.points??100)+'"></label><label>Подсказка<input data-catch-index="'+i+'" data-catch-key="hint" value="'+esc(q.hint||'')+'"></label><label>Пояснение<textarea data-catch-index="'+i+'" data-catch-key="explanation">'+esc(q.explanation||'')+'</textarea></label><button data-delete-catch="'+i+'" type="button">Удалить задание</button></div></details>').join('')+'<button id="addCatchTask" type="button">＋ Добавить задание</button>';
+  box.innerHTML=catchQuestions().map((q,i)=>'<details class="keeper-task-item" '+(G.catchEditIndex===i?'open':'')+'><summary>Задание '+(i+1)+': '+esc(q.text).slice(0,42)+'</summary><div class="keeper-task-body">'+renderInlineTask(q,'catch:'+i)+'<button data-delete-catch="'+i+'" type="button">Удалить задание</button></div></details>').join('')+'<button id="addCatchTask" type="button">＋ Добавить задание</button>';
 }
 function syncCatchEditor(){
   if(PLAY_ONLY)return;
@@ -116,8 +117,10 @@ function bindCatchEditor(){
   const box=$('#catchTaskEditor');
   if(box){
     const select=(q,i)=>{if(G.editorTest)$('#testGame').onclick();G.catchEditIndex=i;activeQ=q.id;G.previewQuestionId=q.id;G.order=[];G.task=true};
-    const input=e=>{const el=e.target,m=(el.dataset.player||'').match(/^catch:(\d+)$/),i=m?+m[1]:Number(el.dataset.catchIndex),q=catchQuestions()[i];if(!q)return;select(q,i);
-      if(el.dataset.catchKey){const k=el.dataset.catchKey;q[k]=k==='points'?Math.max(0,+el.value||0):el.value}
+    const input=e=>{const el=e.target,m=(el.dataset.player||'').match(/^catch:(\d+)$/),i=m?+m[1]:-1,q=catchQuestions()[i];if(!q)return;select(q,i);
+      if(el.classList.contains('inline-points'))q.points=Math.max(0,+el.value||0);
+      else if(el.classList.contains('inline-hint'))q.hint=el.value;
+      else if(el.classList.contains('inline-explanation'))q.explanation=el.value;
       else if(el.classList.contains('inline-type')){q.type=el.value;if(q.type==='single'){const c=q.options.find(x=>x.correct)||q.options[0];q.options.forEach(o=>o.correct=o===c)}if(q.type==='order')q.options.forEach(o=>o.correct=false);renderCatchTaskEditor()}
       else if(el.classList.contains('inline-question')){q.text=el.value;const sum=el.closest('details')?.querySelector('summary');if(sum)sum.textContent='Задание '+(i+1)+': '+q.text.slice(0,42)}
       else if(el.classList.contains('inline-option-text'))q.options[+el.dataset.i].text=el.value;

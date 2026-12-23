@@ -64,7 +64,7 @@ function settlePenalty(outcome){
 
 function takePenalty(x,y){
   const s=G.series;
-  const p={type:'shot',x,y,questionId:s.queue[s.index]};
+  const p={type:'shot',x,y,goalPoint:goalCoordinates(x,y),questionId:s.queue[s.index]};
   if(s.retry)shot(true,p);
   else openTask(p);
 }

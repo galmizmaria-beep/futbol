@@ -1,6 +1,5 @@
 'use strict';
 // Shared instructional statistics and optional independent review after a match.
-function lessonLabel(ru,en){return project.locale==='ru'?ru:en}
 function lessonReset(){G.answerLog=new Map();G.fieldSeen=new Set();G.fieldCorrect=new Set();G.review=null;G.reviewDone=null;G.oralReveal=false}
 function questionAnswer(q){
   if(q.type==='oral')return q.explanation||'';
@@ -9,7 +8,7 @@ function questionAnswer(q){
   return (q.options||[]).filter(o=>o.correct).map(o=>o.text).join(' · ');
 }
 function answerText(q){
-  if(q.type==='oral')return lessonLabel('Устный ответ','Oral answer');
+  if(q.type==='oral')return tr('oralName');
   if(q.type==='text')return $('#runtimeTextAnswer')?.value||'';
   if(q.type==='order')return G.order.map(id=>q.options.find(o=>o.id===id)?.text||'').join(' → ');
   return q.options.filter(o=>G.selected.has(o.id)).map(o=>o.text).join(' · ');
@@ -25,17 +24,24 @@ function recordFieldAnswer(q,ok){
   if(ok)G.fieldCorrect.add(q.id);
 }
 function questionPoints(q){const n=Number(q.points);return Number.isFinite(n)&&n>=0?n:100}
-function lessonQuestions(){return project.mode==='keeper'?keeperQuestions():project.mode==='catch'&&typeof catchQuestions==='function'?catchQuestions():fieldQuestions()}
+function lessonQuestions(){
+  if(project.mode==='keeper')return keeperQuestions();
+  if(project.mode==='catch')return catchQuestions();
+  const byId=new Map(fieldQuestions().map(q=>[q.id,q]));
+  if(editorMode()&&G.previewQuestionId)return [...byId.values()];
+  const players=project.fieldPassMode==='ordered'?orderedPlayers():project.players;
+  return players.map(p=>byId.get(p.questionId)).filter(Boolean);
+}
 function reviewIds(){return lessonQuestions().filter(q=>(G.answerLog.get(q.id)?.wrong||0)>0).map(q=>q.id)}
 function lessonResultMarkup(){
   if(editorMode())return '';
   const rows=lessonQuestions().map((q,i)=>{
-    const log=G.answerLog.get(q.id),mark=!log?lessonLabel('Не пройдено','Not attempted'):log.wrong?lessonLabel('Была ошибка','Mistake made'):lessonLabel('Верно','Correct');
+    const log=G.answerLog.get(q.id),mark=!log?tr('notTried'):log.wrong?tr('mistake'):tr('correct');
     const correct=questionAnswer(q);
-    return `<li class="lesson-review-row ${!log?'unseen':log.wrong?'mistake':'correct'}"><strong>${i+1}. ${esc(q.text)}</strong><span>${esc(mark)}${log?.attempts>1?' · '+esc(lessonLabel('Попыток','Attempts'))+': '+log.attempts:''}</span>${log?.last?`<span>${esc(lessonLabel('Последний ответ','Last answer'))}: ${esc(log.last)}</span>`:''}${correct?`<span>${esc(lessonLabel('Правильный ответ','Correct answer'))}: ${esc(correct)}</span>`:''}${q.explanation&&q.type!=='oral'?`<small>${esc(q.explanation)}</small>`:''}</li>`;
+    return `<li class="lesson-review-row ${!log?'unseen':log.wrong?'mistake':'correct'}"><strong>${i+1}. ${esc(q.text)}</strong><span>${esc(mark)}${log?.attempts>1?' · '+esc(tr('attempts'))+': '+log.attempts:''}</span>${log?.last?`<span>${esc(tr('lastAnswer'))}: ${esc(log.last)}</span>`:''}${correct?`<span>${esc(tr('rightAnswer'))}: ${esc(correct)}</span>`:''}${q.explanation&&q.type!=='oral'?`<small>${esc(q.explanation)}</small>`:''}</li>`;
   }).join('');
   const errors=reviewIds(),done=G.reviewDone;
-  return `<div class="lesson-result"><details><summary>${esc(lessonLabel('Разбор заданий','Review questions'))} · ${G.answerLog.size}/${lessonQuestions().length}</summary><ol>${rows}</ol></details>${errors.length?`<button class="game-button" data-act="review-errors">${esc(lessonLabel('Повторить ошибки','Retry mistakes'))} (${errors.length})</button>`:''}${done?`<p>${esc(lessonLabel('Повтор: верных ответов','Review: correct answers'))} ${done.correct}/${done.total}</p>`:''}</div>`;
+  return `<div class="lesson-result"><details><summary>${esc(tr('reviewQuestions'))} · ${G.answerLog.size}/${lessonQuestions().length}</summary><ol>${rows}</ol></details>${errors.length?`<button class="game-button" data-act="review-errors">${esc(tr('retryMistakes'))} (${errors.length})</button>`:''}${done?`<p>${esc(tr('review')+' · '+tr('accuracy'))} ${done.correct}/${done.total}</p>`:''}</div>`;
 }
 function startLessonReview(){if(!G.ended||editorMode())return;const ids=reviewIds();if(!ids.length)return;G.review={ids,index:0,correct:0};G.reviewDone=null;openReviewTask()}
 function openReviewTask(){G.task=true;G.pending=null;G.selected=new Set();G.order=[];G.feedback='';G.locked=false;G.oralReveal=false;renderGame()}

@@ -29,7 +29,7 @@ const FootballExport=(()=>{
   function publicIframe(url){try{const u=new URL(url);if(u.protocol!=='https:')return '';return `<iframe src="${escapeAttr(u.href)}" style="display:block;width:100%;height:100%;border:0" allowfullscreen></iframe>`}catch{return ''}}
   let busy=false,latest=null;
   async function prepare(action){
-    if(busy)return;busy=true;const app=$('#app');if(app)app.inert=true;
+    if(busy||!mediaReady())return;busy=true;const app=$('#app');if(app)app.inert=true;
     try{
       const html=exportHtml(),standard=iframe(html);toast('Подготовка кода игры…');const candidate=exportHtml(lightProject(project));let packed=await compact(candidate);if(iframe(packed.html).length>=standard.length)packed={html,optimized:false};else packed.optimized=true;const light=iframe(packed.html);
       latest={html,standard,light,packed:packed.html,optimized:packed.optimized};

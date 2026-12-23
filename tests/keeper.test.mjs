@@ -274,7 +274,7 @@ test('Large customized drafts use IndexedDB and resume with exact custom media e
   const h=harness(sources,storage,{indexedDB});await idle();
   const custom=h.run("project.mode='keeper';project.meta.title='Мой проект';project.media.keeperBackground='data:image/png;base64,'+'A'.repeat(6*1024*1024);project.media.keeper='data:image/gif;base64,custom';JSON.stringify(project)");
   await importText(h,custom);assert.equal(JSON.parse(indexedDB.value()).meta.title,'Мой проект');assert.equal(storage.value,null);
-  const reopened=harness(sources,storage,{indexedDB});await idle();assert.equal(reopened.run("$('#resumeDialog').open"),true);assert.equal(reopened.run("$('#resumeTitle').textContent"),'Мой проект');reopened.run("$('#resumeProject').onclick()");assert.equal(reopened.run('project.media.keeperBackground.length'),6*1024*1024+22);assert.equal(reopened.run('project.media.keeper'),'data:image/gif;base64,custom');assert.equal(reopened.run('project.mode'),'keeper');
+  const reopened=harness(sources,storage,{indexedDB});await idle();assert.equal(reopened.run("$('#resumeDialog').open"),true);assert.equal(reopened.run("$('#resumeTitle').textContent"),'Мой проект');await reopened.run("$('#resumeProject').onclick()");assert.equal(reopened.run('project.media.keeperBackground.length'),6*1024*1024+22);assert.equal(reopened.run('project.media.keeper'),'data:image/gif;base64,custom');assert.equal(reopened.run('project.mode'),'keeper');
   await reopened.run('newProject()');assert.equal(indexedDB.value(),null);const fresh=harness(sources,storage,{indexedDB});await idle();assert.ok(!fresh.run("$('#resumeDialog').open"));
 });
 test('Previous localStorage drafts migrate only after successful continue',async()=>{
@@ -415,4 +415,152 @@ test('Legacy catch demo switched from an authored keeper restores original desig
   assert.equal(h.run('project.resultScreens.lose.asset'),'LEGACY_LOSE');
   assert.equal(h.run('keeperQuestions()[0].text'),'Authored keeper');
   assert.equal(h.run('project.lives'),7);
+});
+
+test('Resume rechecks IndexedDB and a stale tab cannot overwrite or reset a newer project',async()=>{
+  const indexedDB=indexedDraft(),storage=draftStorage();
+  const open=async()=>{const h=harness(sources,storage,{indexedDB});await idle();return h};
+  const first=await open();
+  await importText(first,game(3).run("project.meta.title='Первая версия';JSON.stringify(project)"));
+  const stale=await open(),dialog=await open();
+  await stale.run("$('#resumeProject').onclick()");
+  await first.run("project.meta.title='Новая версия';changed(false);flushDraft()");
+  await dialog.run("$('#resumeProject').onclick()");
+  assert.equal(dialog.run("$('#resumeDialog').open"),true);
+  assert.equal(dialog.run("$('#resumeTitle').textContent"),'Новая версия');
+  await dialog.run("$('#resumeProject').onclick()");
+  assert.equal(currentTitle(dialog),'Новая версия');
+  assert.equal(await stale.run("project.meta.title='Моя копия';changed(false);flushDraft()"),false);
+  assert.match(stale.run("$('#saveState').textContent"),/другой вкладке/);
+  assert.equal(await stale.run('newProject()'),false);
+  assert.equal(currentTitle(stale),'Моя копия');
+  assert.equal(JSON.parse(indexedDB.value()).meta.title,'Новая версия');
+});
+
+test('Latest edited mode resumes even after a visit to an empty mode; another saved mode is selectable',async()=>{
+  const storage=draftStorage(),h=harness(sources,storage);
+  await importText(h,game(15).run("project.meta.title='';keeperQuestions()[0].text='Первый удар';JSON.stringify(project)"));
+  h.run("switchProjectMode('field')");
+  const other=harness(sources,storage);
+  assert.equal(other.run("$('#resumeMode').value"),'keeper');
+  assert.match(other.run("$('#resumeCount').textContent"),/15/);
+  assert.equal(other.run("$('#resumeSample').textContent"),'Первый удар');
+  other.run("$('#resumeMode').value='field';$('#resumeMode').onchange();$('#resumeProject').onclick()");
+  assert.equal(other.run('project.mode'),'field');
+  other.run("project.meta.title='Другой урок';changed(false);flushDraft()");
+  assert.equal(h.run("project.meta.title='Старое окно';changed(false);flushDraft()"),false);
+  const reopened=reopen(storage);
+  assert.equal(currentTitle(reopened),'Другой урок');
+  reopened.run("switchProjectMode('keeper')");
+  assert.equal(reopened.run('keeperQuestions().length'),15);
+});
+
+test('Ordered field kickoff covers every assigned question in both directions and in exported HTML',()=>{
+  for(const side of ['left','right']){
+    const h=harness();
+    h.run("$('#addPlayer').onclick();project.fieldPassMode='ordered';project.media.fieldKeeper='opponent';project.soundEnabled=false;project.players[0].x=74;project.players[1].x=22;project.players[1].y=50;$('#fieldKeeperSide').value='"+side+"';$('#fieldKeeperSide').onchange();$('#addQuestion').onclick()");
+    assert.equal(h.run('orderedPlayers()[0].x'),side==='left'?22:74);
+    assert.equal(h.run('TeacherTools.buildProjectWarnings(project).length'),1); // unassigned extra
+    const scripts=[...h.run('exportHtml()').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
+    const g=harness(scripts);
+    assert.equal(g.run('configuredPoints()'),200);
+    g.run("function pass(){const el={dataset:{player:orderedNextId()}};gameClick({target:{closest:q=>q==='[data-player]'?el:null}})}");
+    for(let i=0;i<2;i++){
+      g.run('pass()');
+      assert.match(g.html(),new RegExp('Задание '+(i+1)+'/2'));
+      g.answer();
+    }
+    g.run('fieldGoalShot()');g.flush();
+    assert.equal(g.run("[G.result,G.points,G.completed,lessonQuestions().length].join()"),'win,200,2,2');
+    assert.match(g.html(),/2\/2/);
+  }
+});
+
+test('Preflight uses the same shot radius and final player as field gameplay',()=>{
+  const h=harness();
+  h.run("$('#addPlayer').onclick();project.media.fieldKeeper='keeper';project.fieldPassMode='ordered'");
+  const blocked=()=>h.run("TeacherTools.buildProjectWarnings(project).some(w=>w.includes('Удар невозможен'))");
+  assert.ok(blocked());
+  h.run('Object.assign(project.players[0],{x:50,y:50});Object.assign(project.players[1],{x:51,y:5})');
+  assert.ok(blocked());
+  h.run("project.fieldPassMode='free'");assert.equal(blocked(),false);
+  h.run('project.players[0].x=49.99');assert.ok(blocked());
+});
+
+test('Field deletion preserves all other assignments and excludes other modes; free tasks can be assigned and swapped',()=>{
+  const h=harness();
+  h.run("$('#addPlayer').onclick();const kept=project.players[1].questionId,keeperId=project.keeperQuestionId;const caught=question();project.questions.push(caught);project.catchQuestionIds=[caught.id];activeQ=project.players[0].questionId;qClick({target:{id:'deleteQuestion',closest:()=>null}})");
+  assert.ok(h.run('project.players[1].questionId===kept&&keeperId===project.keeperQuestionId'));
+  assert.ok(h.run('project.players.every(p=>fieldQuestions().some(q=>q.id===p.questionId))'));
+  assert.equal(h.run('fieldQuestions().length'),2);
+  h.run("$('#addQuestion').onclick();const spare=activeQ;$('#addPlayer').onclick()");
+  assert.ok(h.run('project.players[2].questionId===spare'));
+  assert.equal(h.run('fieldQuestions().length'),3);
+  h.run("$('#playerList').onchange({target:{classList:{contains:c=>c==='player-question'},dataset:{id:project.players[1].id},value:spare}})");
+  assert.ok(h.run('project.players[1].questionId===spare&&project.players[2].questionId===kept'));
+  assert.doesNotMatch(h.run("$('#playerList').innerHTML"),new RegExp(h.run('keeperId')));
+});
+
+test('Image processing blocks downloads, export and preflight until the chosen asset is ready',async()=>{
+  const h=harness();
+  h.run("let resolveImage,download;dl=s=>download=s;FootballImages.optimize=()=>new Promise(r=>resolveImage=r);const loading=mediaInput({files:[{}]},'keeperBackground');$('#saveBtn').onclick();$('#teacherCheckBtn').onclick()");
+  for(const id of ['htmlBtn','embedBtn','minifyBtn'])await h.run("$('#"+id+"').onclick()");
+  assert.ok(h.run("!download&&!$('#teacherPreflight').open"));
+  assert.match(h.run("$('#toast').textContent"),/обработка/i);
+  await h.run("resolveImage({data:'data:image/png;base64,latest',originalBytes:7,bytes:7});loading");
+  h.run("$('#saveBtn').onclick()");
+  assert.equal(JSON.parse(h.run('download')).media.keeperBackground,'data:image/png;base64,latest');
+});
+
+test('Goalkeeper oral example, hint and points can be edited directly and persist',()=>{
+  const storage=draftStorage(),h=harness(sources,storage);
+  h.run("switchProjectMode('keeper');function edit(field,value){inlineTaskInput({target:{value,dataset:{player:'keeper:0'},classList:{contains:c=>c==='inline-'+field}}})}edit('type','oral');edit('points','35');edit('hint','Подсказка');edit('explanation','Образец');flushDraft()");
+  const g=reopen(storage);
+  assert.match(g.run("$('#keeperTaskEditor').innerHTML"),/Образец устного ответа/);
+  assert.doesNotMatch(g.run("$('#keeperTaskEditor').innerHTML"),/Добавить вариант|Готово/);
+  assert.equal(g.run('TeacherTools.buildProjectWarnings(project).length'),0);
+  assert.equal(g.run("const q=keeperQuestion();[q.points,q.hint,q.explanation].join()"),'35,Подсказка,Образец');
+});
+
+test('Text stays visible, escaped and read-only during feedback, then clears on retry',()=>{
+  const h=game(1);
+  h.run("Object.assign(keeperQuestion(),{type:'text',accepted:['answer'],explanation:'Explanation'})");
+  h.aim();
+  h.run("$('#runtimeTextAnswer').value='<нет>';checkTask()");
+  assert.match(h.html(),/value="&lt;нет&gt;" readonly/);
+  h.run('continueTask()');h.flush();h.run('startLessonReview()');
+  assert.match(h.html(),/id="runtimeTextAnswer"[^>]+value=""/);
+  h.run("$('#runtimeTextAnswer').value='answer';checkTask()");
+  assert.match(h.html(),/value="answer" readonly/);
+});
+
+test('Maximized legacy goal art fills the pitch and hit tests follow the cropped image in both orientations',()=>{
+  const h=harness();
+  h.run("const old=defaults();old.mode='keeper';delete old.media.goalBackdrop;Object.assign(old.media,{goal:'data:image/webp;base64,fixture',goalX:50,goalY:49,goalW:100,goalH:90});openProject(old)");
+  assert.ok(h.run('project.media.goalBackdrop'));
+  assert.match(h.html(),/id="goalScene"/);assert.doesNotMatch(h.html(),/class="goal-image"/);
+  h.run("const surface=$('#keeperSurface'),plane=$('#goalPlane');Object.assign($('#goalScene'),{naturalWidth:2000,naturalHeight:1000});surface.getBoundingClientRect=()=>({left:0,top:50,width:500,height:500});fitGoalPlane()");
+  assert.equal(h.run('plane.style.width'),'200%');
+  assert.equal(h.run('plane.style.left'),'-50%');
+  assert.equal(h.run("plane.getBoundingClientRect=()=>({left:-250,top:50,width:1000,height:500});goalCoordinates(10,25).x"),30);
+  h.run("surface.getBoundingClientRect=()=>({left:0,top:50,width:1200,height:300});fitGoalPlane()");
+  assert.equal(h.run('plane.style.height'),'200%');
+  assert.equal(h.run("plane.getBoundingClientRect=()=>({left:0,top:-100,width:1200,height:600});goalCoordinates(40,70).y"),60);
+  h.run("old.media.goalBackdrop=false;openProject(old)");
+  assert.match(h.html(),/class="goal-image"/);
+});
+
+test('All 20 locales include oral, review, navigation and catch labels in student exports',()=>{
+  const h=harness();
+  h.run("switchProjectMode('catch')");
+  const locales=h.run('Object.keys(I18N)');
+  assert.equal(locales.length,20);
+  for(const locale of locales){
+    h.run("project.locale='"+locale+"'");
+    assert.ok(h.run("['model','oral','explanation','reviewQuestions','home','rules','rightAnswer','retryMistakes','moveCloser'].every(k=>!!I18N[project.locale][k])&&['target','saved','conceded','move','shot','catch','goal','intro','introAssist'].every(k=>!!ct(k))"),locale);
+  }
+  h.run("project.locale='es'");
+  const scripts=[...h.run('exportHtml()').matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
+  const g=harness(scripts);
+  assert.match(g.html(),/Lleva los guantes/);assert.doesNotMatch(g.html(),/Move the gloves/);
 });

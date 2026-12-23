@@ -67,7 +67,15 @@ const TeacherTools=(()=>{
       const players=Array.isArray(data.players)?data.players:[];
       if(players.length<2)warnings.push('В режиме «Поле» нужно не менее двух игроков для передачи мяча.');
       if(!m.fieldKeeper)warnings.push('Не загружен вратарь соперника. Для завершения игры голом добавьте его.');
-      players.forEach((p,i)=>{if(!find(p.questionId))warnings.push('У игрока '+(i+1)+' нет задания этого режима.');if(!Number.isFinite(p.x)||!Number.isFinite(p.y))warnings.push('У игрока '+(i+1)+' некорректные координаты.');});
+      if(m.fieldKeeper&&players.length){
+        const ordered=data.fieldPassMode==='ordered';
+        const targets=ordered?orderedPlayers(data).slice(-1):players;
+        if(!targets.some(p=>canShootFrom(p,m))){
+          const who=ordered?'Последний игрок №'+(players.indexOf(targets[0])+2)+' слишком далеко от ворот.':'Все игроки слишком далеко от ворот.';
+          warnings.push(who+' Удар невозможен. Передвиньте '+(ordered?'этого игрока':'хотя бы одного игрока')+' ближе к вратарю соперника.');
+        }
+      }
+      players.forEach((p,i)=>{if(!find(p.questionId))warnings.push('У игрока №'+(i+2)+' нет задания этого режима.');if(!Number.isFinite(p.x)||!Number.isFinite(p.y))warnings.push('У игрока №'+(i+2)+' некорректные координаты.');});
       const attached=new Set(players.map(p=>p.questionId));if(qs.some(q=>!attached.has(q.id)))warnings.push('Есть вопросы, не закреплённые за игроками: они могут не появиться в игре.');
     }
     if(data.mode==='keeper'){
@@ -79,6 +87,7 @@ const TeacherTools=(()=>{
   }
   function formatSize(value){let n=typeof value==='number'?value:new Blob([String(value??'')]).size;if(n<1024)return n+' Б';if(n<1048576)return (n/1024).toFixed(1)+' КБ';return (n/1048576).toFixed(2)+' МБ'}
   function openPreflight(action,content={}){
+    if(!mediaReady())return;
     const warnings=buildProjectWarnings(project),d=$('#teacherPreflight'),size=typeof content==='string'?{Код:content}:content;
     if(!d){action();return}
     $('#preflightWarnings').innerHTML=warnings.length?'<ul>'+warnings.map(w=>'<li>'+esc(w)+'</li>').join('')+'</ul>':'<p>Проверка пройдена: замечаний нет.</p>';
@@ -119,7 +128,7 @@ const TeacherTools=(()=>{
     $('#teacherLibraryName').value=project.meta.title||'Мой урок';let busy=false;
     const report=e=>{status.textContent=e?.message||String(e)};
     async function refresh(){let items=await listSnapshots();items.sort((a,b)=>b.updated-a.updated);rows.innerHTML=items.length?items.map(item=>'<article class="teacher-library-row"><div><b>'+esc(item.title)+'</b><small>'+esc(names[item.mode]||item.mode)+' · '+esc(new Date(item.updated).toLocaleString('ru-RU'))+' · '+formatSize(item.json)+'</small></div><div><button data-library-action="open" data-id="'+esc(item.id)+'">Открыть</button><button data-library-action="download" data-id="'+esc(item.id)+'">Скачать</button><button data-library-action="delete" data-id="'+esc(item.id)+'">Удалить</button></div></article>').join(''):'<p>Сохранённых копий пока нет.</p>'}
-    $('#teacherLibrarySave').onclick=async()=>{if(busy)return;busy=true;try{await saveSnapshot($('#teacherLibraryName').value,project);status.textContent='Создана отдельная копия. Активный черновик не изменён.';await refresh()}catch(e){report(e)}finally{busy=false}};
+    $('#teacherLibrarySave').onclick=async()=>{if(busy||!mediaReady())return;busy=true;try{await saveSnapshot($('#teacherLibraryName').value,project);status.textContent='Создана отдельная копия. Активный черновик не изменён.';await refresh()}catch(e){report(e)}finally{busy=false}};
     rows.onclick=async e=>{const b=e.target.closest('[data-library-action]');if(!b||busy)return;busy=true;try{const item=await libraryTx('readonly',s=>s.get(b.dataset.id));if(!item)throw Error('Копия не найдена.');
       if(b.dataset.libraryAction==='delete'){if(!confirm('Удалить копию «'+item.title+'» из библиотеки? Активный проект останется.'))return;await libraryTx('readwrite',s=>s.delete(item.id));await refresh()}
       if(b.dataset.libraryAction==='download')dl(item.json,(item.title.replace(/[^\p{L}\p{N}_-]+/gu,'-')||'football')+'.football-project.json','application/json');
@@ -127,12 +136,12 @@ const TeacherTools=(()=>{
         const data=parseProject(item.json);if(!confirm('Открыть «'+item.title+'»? Текущий проект будет сохранён отдельной копией.'))return;
         if(mediaRequests.size)throw Error('Дождитесь загрузки изображений перед переключением.');
         await saveSnapshot((project.meta.title||'Без названия')+' (до переключения)',project);
-        ++loadSequence;openProject(data);pendingDraft=history[0];++draftRevision;d.close();await flushDraft();toast('Проект открыт из библиотеки. Предыдущий сохранён отдельной копией.');
+        ++loadSequence;openProject(data);pendingDraft=history[0];++draftRevision;d.close();if(await flushDraft())toast('Проект открыт из библиотеки. Предыдущий сохранён отдельной копией.');
       }
     }catch(error){report(error)}finally{busy=false}};
     status.textContent='';rows.textContent='Загрузка…';d.showModal();refresh().catch(report);
   }
-  function bind(){const batch=$('#teacherBatchBtn'),lib=$('#teacherLibraryBtn'),preflight=$('#teacherCheckBtn');if(batch)batch.onclick=openBatch;if(lib)lib.onclick=openLibrary;if(preflight)preflight.onclick=()=>openPreflight(()=>{}, {Проект:JSON.stringify(project),HTML:exportHtml()})}
+  function bind(){const batch=$('#teacherBatchBtn'),lib=$('#teacherLibraryBtn'),preflight=$('#teacherCheckBtn');if(batch)batch.onclick=openBatch;if(lib)lib.onclick=()=>mediaReady()&&openLibrary();if(preflight)preflight.onclick=()=>mediaReady()&&openPreflight(()=>{}, {Проект:JSON.stringify(project),HTML:exportHtml()})}
   return {parseBatch,buildProjectWarnings,formatSize,openPreflight,openBatch,openLibrary,addBatch,bind,activeQuestions};
 })();
 function bindTeacherTools(){TeacherTools.bind()}

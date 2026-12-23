@@ -104,7 +104,8 @@
 .keeper-task-item summary{overflow-wrap:anywhere}
 
 #saveState.save-error{color:#ffd49f;max-width:230px;font-weight:700}
-#resumeTitle{overflow-wrap:anywhere}
+#resumeTitle,#resumeSample{overflow-wrap:anywhere}
+#resumeMode{max-width:100%}
 #resumeError{color:#962a30;font-weight:600}
 #resumeError:empty{display:none}
 .resume-dialog #chooseProject,.resume-dialog #downloadDraft{color:#105f43;background:#edf8f2;border-color:#cfe3d8}
