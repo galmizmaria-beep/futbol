@@ -630,3 +630,50 @@ test('Final sizes, backdrop choices and button text survive resume, undo and bot
     assert.match(game.html(),/result-scene" src="data:image\/png;base64,MATCH/);
   }
 });
+
+test('Project font covers the game, samples, questions and answers without erasing individual fonts',()=>{
+  const storage=draftStorage(),h=harness(sources,storage);
+  assert.match(index, /data-panel="project"[^]*?id="gameFont"[^]*?data-panel="mode"/);
+  assert.equal(h.run("$('#gameFont').innerHTML.match(/<option /g).length"),21);
+  const comic=h.run("fontGroups['Для всех устройств'][0][1]");
+  h.run("project.meta.title='Мой матч';project.theme.questionFont='Lobster, cursive';project.theme.answerFont='Nunito, sans-serif';sync();$('#gameFont').value=fontGroups['Для всех устройств'][0][1];$('#gameFont').onchange();flushDraft()");
+  const g=reopen(storage);
+  assert.equal(g.run("$('#gameFont').value"),comic);
+  assert.equal(g.run("$('#gameFontTitle').textContent"),'Мой матч');
+  for(const id of ['game','gameFontSample','questionSample','answerSample']){
+    assert.equal(g.run("$('#"+id+"').style.fontFamily"),comic);
+  }
+  assert.ok(g.run("$('#taskFontControls').hidden&&!$('#gameFontNotice').hidden"));
+  g.run("$('#gameFont').value='';$('#gameFont').onchange()");
+  assert.equal(g.run("$('#game').style.fontFamily"),'');
+  assert.equal(g.run("$('#questionSample').style.fontFamily"),'Lobster, cursive');
+  assert.equal(g.run("$('#answerSample').style.fontFamily"),'Nunito, sans-serif');
+  assert.ok(g.run("!$('#taskFontControls').hidden&&$('#gameFontNotice').hidden"));
+  g.run("$('#undoBtn').onclick();switchProjectMode('keeper')");
+  assert.equal(g.run("$('#gameFont').value"),'');
+  g.run("switchProjectMode('field')");
+  assert.equal(g.run("$('#gameFont').value"),comic);
+});
+
+test('Global Comic font embeds only its fallback in both export variants and persists across game screens',()=>{
+  const h=harness();
+  h.run("switchProjectMode('keeper');project.theme.questionFont='Lobster, cursive';project.theme.answerFont='Nunito, sans-serif';project.titleScreen.enabled=true;$('#gameFont').value=fontGroups['Для всех устройств'][0][1];$('#gameFont').onchange()");
+  for(const method of ['exportHtml()','exportHtml(FootballExport.lightProject(project))']){
+    const html=h.run(method);
+    assert.ok(html.includes("font-family: 'Comic Relief'"));
+    assert.ok(!html.includes("font-family: 'Lobster'")&&!html.includes("font-family: 'Nunito'"));
+    const g=harness([...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m=>m[1]));
+    assert.match(g.html(),/visual-title-card/);
+    const font=g.run("$('#game').style.fontFamily");
+    assert.match(font,/Comic Sans MS/);
+    g.run("const vars={};$('#game').style.setProperty=(key,value)=>vars[key]=value;start()");
+    g.aim();
+    assert.equal(g.run("vars['--qfont']"),font);
+    assert.equal(g.run("vars['--afont']"),font);
+    for(const kind of ['win','lose']){
+      g.run("finish('"+kind+"')");
+      assert.match(g.html(),/visual-result-buttons/);
+      assert.equal(g.run("$('#game').style.fontFamily"),font);
+    }
+  }
+});

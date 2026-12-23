@@ -13,6 +13,7 @@ function normalizeVisualSettings(){
     if(!['left','center','right'].includes(cfg.assetPosition))cfg.assetPosition='center';
   }
   if(!/^#[0-9a-f]{6}$/i.test(project.theme.buttonText))delete project.theme.buttonText;
+  if(typeof project.theme.gameFont!=='string')project.theme.gameFont='';
   project.theme.submitSize=clamp(+project.theme.submitSize||14,10,60);
   project.theme.hudSize=clamp(+project.theme.hudSize||12,8,36);
   project.media.geometryResponsive=!!project.media.geometryResponsive;
@@ -47,6 +48,7 @@ function resultBackgroundMarkup(cfg){
 function resultAssetMarkup(cfg){const a=visualAsset(cfg.asset);return a?`<img class="result-asset" src="${a}" alt="">`:''}
 function resultButtonsMarkup(cfg){return `<div class="visual-result-buttons"><button class="game-button" data-act="restart">${visualText(cfg.replayText||tr('again'))}</button>${project.titleScreen?.enabled&&cfg.home!==false?`<button class="game-button visual-home-result" data-act="visual-home">${tr('home')}</button>`:''}</div>`}
 function applyVisualSettings(r){
+  r.style.fontFamily=project.theme.gameFont;
   r.classList.toggle('custom-button-text',!!project.theme.buttonText);
   r.style.setProperty('--buttonText',project.theme.buttonText||'');
   r.style.setProperty('--submitSize',(project.theme.submitSize||14)+'px');
@@ -95,7 +97,7 @@ function syncVisualControls(){
 }
 function bindVisualControls(){
   $('#resetButtonText').onclick=()=>{
-    delete project.theme.buttonText;syncVisualControls();changed();
+    delete project.theme.buttonText;syncVisualControls();previewFonts();changed();
   };
   for(const [id,scope,key,type] of visualControlMap){const el=$('#'+id);if(!el)continue;el.addEventListener(type==='check'||el.tagName==='SELECT'?'change':'input',()=>{
     visualScope(scope)[key]=type==='check'?el.checked:type==='num'?+el.value:el.value;
@@ -103,6 +105,7 @@ function bindVisualControls(){
     normalizeVisualSettings();
     if(key==='scale')$('#'+scope+'ScaleOut').value=visualScope(scope).scale+'%';
     if(key==='backdrop')syncResultControls(scope);
+    if(key==='buttonText'||key==='playText'||key==='title')previewFonts();
     changed()
   })}
   for(const [input,scope,key,clear] of [['titleCoverFile','titleScreen','cover','titleCoverClear'],['titlePlayFile','titleScreen','playAsset','titlePlayClear'],['winSceneFile','win','scene','winSceneClear'],['loseSceneFile','lose','scene','loseSceneClear']]){

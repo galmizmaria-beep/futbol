@@ -112,8 +112,10 @@ function switchProjectMode(mode){
 function exportHtml(snapshot=project){
   snapshot=studentModeProject(snapshot);
   const {css,js}=window.FOOTBALL_RUNTIME;
+  const {gameFont,questionFont,answerFont}=snapshot.theme;
+  const usedFonts=gameFont?[gameFont]:[questionFont,answerFont];
   const fonts=Object.entries(window.FOOTBALL_FONTS)
-    .filter(([name])=>[snapshot.theme.questionFont,snapshot.theme.answerFont].some(font=>font.includes(name)))
+    .filter(([name])=>usedFonts.some(font=>font.includes(name)))
     .map(([,rules])=>rules).join('\n');
   const p=JSON.stringify(snapshot).replace(/</g,'\\u003c');
   const locale=esc(snapshot.locale);
@@ -514,8 +516,27 @@ function installFonts(){
     `<optgroup label="${group}">${fonts.map(([name,value])=>`<option value="${esc(value)}" style="font-family:${esc(value)}">${name}</option>`).join('')}</optgroup>`
   ).join('');
   for(const id of ['questionFont','answerFont'])$('#'+id).innerHTML=options;
+  const gameFont=$('#gameFont');
+  gameFont.innerHTML='<option value="">По умолчанию</option>'+options;
+  gameFont.onchange=()=>{
+    project.theme.gameFont=gameFont.value;
+    previewFonts();
+    changed();
+  };
 }
 function previewFonts(){
+  const {gameFont,button,buttonText}=project.theme;
+  const select=$('#gameFont');
+  select.value=gameFont;
+  select.style.fontFamily=gameFont;
+  $('#gameFontSample').style.fontFamily=gameFont;
+  $('#gameFontTitle').textContent=project.meta.title||project.titleScreen.title||'Футбол';
+  const action=$('#gameFontAction');
+  action.textContent=project.titleScreen.playText||tr('start');
+  action.style.backgroundColor=button;
+  action.style.color=buttonText||'#0b2419';
+  $('#taskFontControls').hidden=!!gameFont;
+  $('#gameFontNotice').hidden=!gameFont;
   for(const type of ['question','answer']){
     const font=project.theme[type+'Font'];
     const select=$('#'+type+'Font');
@@ -525,7 +546,7 @@ function previewFonts(){
     }
     select.style.fontFamily=font;
     const sample=$('#'+type+'Sample');
-    sample.style.fontFamily=font;
+    sample.style.fontFamily=gameFont||font;
     sample.style.fontSize=project.theme[type+'Size']+'px';
   }
 }
